@@ -11,8 +11,8 @@ import type { FunctionDeclaration, LiveServerMessage } from '@google/genai';
 import { SCHOOL_CURRICULUM } from './src/curriculum.ts';
 import { EN_RU_SOURCES, TOPICS } from './src/constants.ts';
 
-const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT) || (isProd ? 3030 : 3000);
 
 function sanitizeEnvValue(val: string | undefined): string | undefined {
   if (!val) return undefined;
