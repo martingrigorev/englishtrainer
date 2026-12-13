@@ -968,6 +968,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
       server.close(() => {
         resolve();
       });
+      server.closeAllConnections?.();
       setTimeout(() => resolve(), 3000).unref();
     });
 
