@@ -16,8 +16,29 @@
     <meta property="og:title" content="English Trainer" />
     <meta property="og:description" content="A strict but fair English teacher powered by Gemini Live API for voice-based translation practice." />
   </head>
-  <body>
+  <body style="background-color: #151619; color: #e6e6e6; margin: 0;">
     <div id="root"></div>
+    <script>
+      window.__appBootErrors = [];
+      function __showBootError(msg) {
+        var root = document.getElementById('root');
+        if (!root || root.childElementCount > 0) return;
+        window.__appBootErrors.push(msg);
+        root.innerHTML =
+          '<div style="font-family:monospace;padding:24px;max-width:720px;margin:40px auto;background:#1a1b1e;border:1px solid #f87171;border-radius:8px;color:#e6e6e6;">' +
+          '<h2 style="margin:0 0 12px;color:#f87171;font-size:16px;">Application Startup Error</h2>' +
+          '<pre style="white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.5;margin:0;">' +
+          window.__appBootErrors.join('\n\n').replace(/[<>&]/g, function(c) { return {'<':'&lt;','>':'&gt;','&':'&amp;'}[c]; }) +
+          '</pre></div>';
+      }
+      window.addEventListener('error', function (e) {
+        __showBootError((e && e.message) || 'Unknown script error');
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var reason = e && e.reason;
+        __showBootError((reason && (reason.stack || reason.message)) || String(reason || 'Unhandled promise rejection'));
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

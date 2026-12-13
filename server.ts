@@ -911,8 +911,27 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     const distDir =
       candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? candidates[0];
 
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    console.log(
+      `Serving static assets from: ${distDir} (index.html exists: ${fs.existsSync(
+        path.join(distDir, 'index.html')
+      )})`
+    );
+
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html') || filePath.endsWith('sw.js')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          }
+        },
+      })
+    );
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/assets/') || /\.[a-z0-9]+$/i.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
