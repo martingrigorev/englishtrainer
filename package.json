@@ -1,5 +1,7 @@
 {
   "name": "english-trainer",
+  "description": "Voice-powered English speaking trainer with Gemini Live API",
+  "author": "English Trainer",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -10,7 +12,7 @@
     "build:server": "node scripts/build-server.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "desktop": "npm run build && npm run build:electron && electron .",
-    "dist:win": "npm run build && npm run build:electron && electron-builder --win --config electron-builder.yml",
+    "dist:win": "npm run build && npm run build:electron && electron-builder --win --config electron-builder.yml --publish never",
     "start": "node server.ts",
     "start:win": "node scripts/start-windows.mjs",
     "preview": "vite preview",
