@@ -11,7 +11,8 @@
     "build:electron": "node scripts/build-electron.mjs",
     "desktop": "npm run build && npm run build:electron && electron .",
     "dist:win": "npm run build && npm run build:electron && electron-builder --win --config electron-builder.yml",
-    "start": "NODE_ENV=production node server.ts",
+    "start": "node server.ts",
+    "start:win": "node scripts/start-windows.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server dist-electron release",
     "lint": "tsc --noEmit"

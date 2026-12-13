@@ -64,6 +64,15 @@ curl http://127.0.0.1:3030/api/health
 ---
 
 ## 5. Частые проблемы и проверка
+- **«Live connection closed before setup completed (code 1007): User location is not supported for the API use»**:
+  Google Gemini API ограничивает доступ по IP-адресу региона, из которого обращается ваш NAS. Варианты решения:
+  1. **Через HTTP/HTTPS-прокси**: добавьте в `.env` (или в переменные среды контейнера) строку:
+     ```env
+     GEMINI_PROXY_URL=http://IP_или_хост_прокси:порт
+     ```
+     *(Если прокси с логином и паролем: `http://user:password@host:port`. Подходит локальный Clash/Xray/3proxy/Privoxy или прокси на вашем VPS.)*
+  2. **Через собственный релей / обратный прокси**: задайте `GEMINI_BASE_URL=https://ваш-релей-домен` в `.env`.
+  3. **Через VPN на Synology / Docker (`gluetun`)**: направьте исходящий трафик контейнера через VPN-подключение с поддерживаемой локацией (например, Европа или США).
 - **Ошибка сборки `Get "https://registry-1.docker.io/v2/": net/http: request canceled while waiting for connection`**:
   - В `Dockerfile` по умолчанию используется зеркало `public.ecr.aws/docker/library/node:22-bookworm-slim` вместо `registry-1.docker.io`, и финальный образ не скачивает `npm`-пакеты повторно.
   - Если сеть провайдера блокирует внешние реестры, добавьте зеркало реестра в **Container Manager → Реестр → Настройки → Редактировать → Включить зеркало реестра** (например, `https://mirror.gcr.io` или `https://dockerhub.timeweb.cloud`), а также проверьте в **Панель управления → Сеть**, что задан рабочий DNS (например, `8.8.8.8` / `1.1.1.1`) и при проблемах отключён IPv6.

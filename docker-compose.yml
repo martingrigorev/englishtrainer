@@ -12,6 +12,9 @@ services:
       PORT: 3030
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-gemini-4-live}
+      GEMINI_PROXY_URL: ${GEMINI_PROXY_URL:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
     healthcheck:
       test:
         [

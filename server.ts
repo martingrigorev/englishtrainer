@@ -2,7 +2,10 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
+import https from 'https';
+import net from 'net';
 import path from 'path';
+import tls from 'tls';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
@@ -35,12 +38,115 @@ function getGeminiApiKey(): string | undefined {
 
 const GEMINI_LIVE_MODEL =
   sanitizeEnvValue(process.env.GEMINI_LIVE_MODEL) || 'gemini-4-live';
+const GEMINI_BASE_URL = sanitizeEnvValue(process.env.GEMINI_BASE_URL);
+const GEMINI_PROXY_URL =
+  sanitizeEnvValue(process.env.GEMINI_PROXY_URL) ??
+  sanitizeEnvValue(process.env.HTTPS_PROXY) ??
+  sanitizeEnvValue(process.env.https_proxy) ??
+  sanitizeEnvValue(process.env.HTTP_PROXY) ??
+  sanitizeEnvValue(process.env.http_proxy);
+
+class HttpConnectHttpsAgent extends https.Agent {
+  private readonly proxyUrl: URL;
+
+  constructor(proxyUrl: URL) {
+    super({ keepAlive: false });
+    this.proxyUrl = proxyUrl;
+  }
+
+  createConnection(
+    options: net.NetConnectOpts & { host?: string; port?: number | string; servername?: string },
+    callback?: (err: Error | null, socket?: tls.TLSSocket) => void
+  ): tls.TLSSocket | undefined {
+    const done = callback ?? (() => {});
+    const targetHost = options.host || options.servername || 'generativelanguage.googleapis.com';
+    const targetPort = Number(options.port) || 443;
+    const proxyHost = this.proxyUrl.hostname;
+    const proxyPort =
+      Number(this.proxyUrl.port) || (this.proxyUrl.protocol === 'https:' ? 443 : 80);
+
+    const rawSocket =
+      this.proxyUrl.protocol === 'https:'
+        ? tls.connect({ host: proxyHost, port: proxyPort, servername: proxyHost })
+        : net.connect({ host: proxyHost, port: proxyPort });
+
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      rawSocket.destroy();
+      done(err);
+    };
+
+    rawSocket.once('error', fail);
+
+    const connectEvent = this.proxyUrl.protocol === 'https:' ? 'secureConnect' : 'connect';
+    rawSocket.once(connectEvent, () => {
+      const headers = [
+        `CONNECT ${targetHost}:${targetPort} HTTP/1.1`,
+        `Host: ${targetHost}:${targetPort}`,
+      ];
+      if (this.proxyUrl.username || this.proxyUrl.password) {
+        const creds = `${decodeURIComponent(this.proxyUrl.username)}:${decodeURIComponent(
+          this.proxyUrl.password
+        )}`;
+        headers.push(`Proxy-Authorization: Basic ${Buffer.from(creds).toString('base64')}`);
+      }
+      rawSocket.write(`${headers.join('\r\n')}\r\n\r\n`);
+
+      let buffer = '';
+      const onData = (chunk: Buffer) => {
+        buffer += chunk.toString('latin1');
+        const headerEnd = buffer.indexOf('\r\n\r\n');
+        if (headerEnd === -1) {
+          if (buffer.length > 16384) {
+            rawSocket.off('data', onData);
+            fail(new Error('Proxy CONNECT response header too large'));
+          }
+          return;
+        }
+        rawSocket.off('data', onData);
+        const statusLine = buffer.slice(0, buffer.indexOf('\r\n'));
+        if (!/^HTTP\/1\.[01]\s+200\b/i.test(statusLine)) {
+          fail(new Error(`Proxy CONNECT failed: ${statusLine}`));
+          return;
+        }
+        const tlsSocket = tls.connect({
+          socket: rawSocket,
+          servername: options.servername || targetHost,
+        });
+        settled = true;
+        rawSocket.off('error', fail);
+        done(null, tlsSocket);
+      };
+
+      rawSocket.on('data', onData);
+    });
+
+    return undefined;
+  }
+}
+
+if (GEMINI_PROXY_URL) {
+  try {
+    const parsedProxy = new URL(GEMINI_PROXY_URL);
+    if (parsedProxy.protocol === 'http:' || parsedProxy.protocol === 'https:') {
+      https.globalAgent = new HttpConnectHttpsAgent(parsedProxy);
+      console.log(`Configured HTTPS/WSS proxy tunnel via ${parsedProxy.hostname}:${parsedProxy.port || '(default)'}`);
+    } else {
+      console.warn(`Unsupported proxy protocol "${parsedProxy.protocol}". Use http:// or https:// proxy URL, or route container via VPN.`);
+    }
+  } catch (err) {
+    console.warn('Invalid GEMINI_PROXY_URL / HTTPS_PROXY:', err);
+  }
+}
 
 // Dedicated module-scope Live API client (v1beta required for BidiGenerateContent)
 export const liveAi = new GoogleGenAI({
   apiKey: getGeminiApiKey(),
   apiVersion: 'v1beta',
   httpOptions: {
+    ...(GEMINI_BASE_URL ? { baseUrl: GEMINI_BASE_URL } : {}),
     headers: {
       'User-Agent': 'aistudio-build',
     },
@@ -442,6 +548,9 @@ function formatGeminiError(err: unknown): string {
       ? err
       : 'Ошибка соединения с Gemini Live API.';
 
+  if (/User location is not supported/i.test(raw)) {
+    return `Регион IP-адреса вашего сервера/NAS не поддерживается Gemini API (${raw}). Подключите для контейнера VPN (например, через gluetun) либо укажите HTTP/HTTPS-прокси (GEMINI_PROXY_URL / HTTPS_PROXY) или релей (GEMINI_BASE_URL) в .env.`;
+  }
   if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(raw)) {
     return `Недействительный или отклонённый Google AI Studio API key (${raw}). Проверьте GEMINI_API_KEY в настройках контейнера / .env.`;
   }

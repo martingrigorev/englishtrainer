@@ -11,7 +11,7 @@ await Promise.all([
     platform: 'node',
     format: 'cjs',
     target: 'node20',
-    external: ['electron', 'dotenv'],
+    external: ['electron'],
   }),
   build({
     entryPoints: ['server.ts'],
@@ -20,7 +20,10 @@ await Promise.all([
     platform: 'node',
     format: 'esm',
     target: 'node20',
-    external: ['express', 'ws', 'dotenv', '@google/genai', 'vite'],
+    external: ['vite'],
+    banner: {
+      js: 'import { createRequire as __createRequire } from "module"; const require = __createRequire(import.meta.url);',
+    },
   }),
 ]);
 

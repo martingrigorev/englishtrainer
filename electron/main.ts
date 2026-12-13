@@ -41,15 +41,47 @@ function loadDesktopEnvironment() {
     const userEnvExample = path.join(userDataDir, '.env.example');
     try {
       if (!fs.existsSync(userEnvExample)) {
-        fs.writeFileSync(
-          userEnvExample,
-          'GEMINI_API_KEY=your_gemini_api_key_here\n',
-          'utf8'
-        );
+        fs.writeFileSync(userEnvExample, 'GEMINI_API_KEY=\n', 'utf8');
       }
     } catch {
       // Ignore write failures
     }
+  }
+}
+
+async function applyWindowsSystemProxyIfNeeded() {
+  const hasExplicitProxy = Boolean(
+    process.env.GEMINI_PROXY_URL ||
+      process.env.HTTPS_PROXY ||
+      process.env.https_proxy ||
+      process.env.HTTP_PROXY ||
+      process.env.http_proxy
+  );
+  if (hasExplicitProxy) return;
+
+  try {
+    const proxySpec = await session.defaultSession.resolveProxy(
+      'https://generativelanguage.googleapis.com'
+    );
+    // Format from Chromium/Electron: e.g. "PROXY 127.0.0.1:7890; DIRECT" or "HTTPS proxy:443"
+    const directives = proxySpec
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const dir of directives) {
+      const proxyMatch = /^PROXY\s+([^\s;]+)$/i.exec(dir);
+      if (proxyMatch) {
+        process.env.GEMINI_PROXY_URL = `http://${proxyMatch[1]}`;
+        return;
+      }
+      const httpsMatch = /^HTTPS\s+([^\s;]+)$/i.exec(dir);
+      if (httpsMatch) {
+        process.env.GEMINI_PROXY_URL = `https://${httpsMatch[1]}`;
+        return;
+      }
+    }
+  } catch {
+    // Ignore proxy resolution errors and connect directly (e.g. TUN VPN)
   }
 }
 
@@ -171,7 +203,10 @@ function setupPermissions() {
 }
 
 async function notifyIfApiKeyMissing(win: BrowserWindow) {
-  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0) {
+  const hasKey =
+    (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0) ||
+    (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim().length > 0);
+  if (hasKey) {
     return;
   }
 
@@ -197,6 +232,7 @@ async function notifyIfApiKeyMissing(win: BrowserWindow) {
 async function createMainWindow() {
   loadDesktopEnvironment();
   setupPermissions();
+  await applyWindowsSystemProxyIfNeeded();
   buildDesktopMenu();
 
   serverHandle = await startEmbeddedBackend();
