@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1
+ARG NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm-slim
 
-FROM node:22-bookworm-slim AS builder
+FROM ${NODE_IMAGE} AS builder
 WORKDIR /app
 
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
@@ -10,7 +10,7 @@ RUN npm ci
 COPY . .
 RUN npm run build && npm run build:server
 
-FROM node:22-bookworm-slim AS runner
+FROM ${NODE_IMAGE} AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

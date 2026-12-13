@@ -64,6 +64,9 @@ curl http://127.0.0.1:3030/api/health
 ---
 
 ## 5. Частые проблемы и проверка
+- **Ошибка сборки `Get "https://registry-1.docker.io/v2/": net/http: request canceled while waiting for connection`**:
+  - В `Dockerfile` и `docker-compose.yml` по умолчанию уже подключено зеркало `public.ecr.aws/docker/library/node:22-bookworm-slim` вместо `registry-1.docker.io`.
+  - Если сеть провайдера блокирует и его, задайте в `.env` альтернативное зеркало `NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim` или добавьте зеркало реестра в **Container Manager → Реестр → Настройки → Редактировать → Включить зеркало реестра** (например, `https://mirror.gcr.io` или `https://dockerhub.timeweb.cloud`), а также проверьте в **Панель управления → Сеть**, что задан рабочий DNS (например, `8.8.8.8` / `1.1.1.1`) и при проблемах отключён IPv6.
 - **«Браузер блокирует микрофон на незащищённом HTTP-адресе»**: вы открыли приложение по `http://IP-NAS:3030` вместо `https://...`. Настройте Reverse Proxy с HTTPS (раздел 4).
 - **«Ключ GEMINI_API_KEY не настроен на сервере»**: проверьте `/api/health` (`apiKeyConfigured` должен быть `true`), убедитесь что файл `.env` лежит рядом с `docker-compose.yml` или ключ задан в переменных окружения контейнера, и перезапустите проект.
 - **«Недействительный или отклонённый Google AI Studio API key»**: проверьте, что ключ скопирован полностью без лишних пробелов и активен в [Google AI Studio](https://aistudio.google.com/apikey).
