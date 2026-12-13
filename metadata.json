@@ -1,0 +1,10 @@
+{
+  "name": "Remix English Trainer local",
+  "description": "A strict but fair English teacher powered by Gemini Live API for voice-based translation practice.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

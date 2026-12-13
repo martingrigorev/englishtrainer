@@ -1,0 +1,39 @@
+appId: com.englishtrainer.desktop
+productName: English Trainer
+copyright: Copyright © 2026 English Trainer
+directories:
+  output: release
+  buildResources: build
+asar: true
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - build/icon.ico
+  - build/icon.png
+  - "!node_modules/.cache/**"
+  - "!node_modules/electron/**"
+  - "!node_modules/electron-builder/**"
+  - "!node_modules/vite/**"
+  - "!node_modules/typescript/**"
+  - "!node_modules/tsx/**"
+  - "!node_modules/esbuild/**"
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: English Trainer
+  artifactName: English-Trainer-Setup-${version}.${ext}
+portable:
+  artifactName: English-Trainer-Portable-${version}.${ext}
+npmRebuild: false

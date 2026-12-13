@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #151619;
+  --bg-panel: #1a1b1e;
+  --bg-header: rgba(26, 27, 30, 0.72);
+  --bg-control: #2a2b2f;
+  --bg-control-hover: #34363b;
+  --border-subtle: #2a2b2f;
+  --border-strong: #3a3b3f;
+  --text-primary: #e6e6e6;
+  --text-muted: #8e9299;
+  --bubble-teacher-bg: #1a1b1e;
+  --bubble-teacher-border: #2a2b2f;
+  --bubble-teacher-text: #e6e6e6;
+  --bubble-student-bg: rgba(16, 185, 129, 0.08);
+  --bubble-student-border: rgba(16, 185, 129, 0.28);
+  --bubble-student-text: #d1fae5;
+  --error-text: #f87171;
+  --correct-text: #34d399;
+  --accent-emerald: #10b981;
+  --accent-emerald-soft: rgba(16, 185, 129, 0.16);
+  --accent-blue: #3b82f6;
+  --scrollbar-thumb: #2a2b2f;
+  --scrollbar-thumb-hover: #3a3b3f;
+}
+
+[data-theme="light"] {
+  --bg-app: #f3f4f6;
+  --bg-panel: #ffffff;
+  --bg-header: rgba(255, 255, 255, 0.88);
+  --bg-control: #f1f3f5;
+  --bg-control-hover: #e5e7eb;
+  --border-subtle: #e2e5e9;
+  --border-strong: #cbd2d9;
+  --text-primary: #181a1f;
+  --text-muted: #5f6672;
+  --bubble-teacher-bg: #ffffff;
+  --bubble-teacher-border: #e2e5e9;
+  --bubble-teacher-text: #181a1f;
+  --bubble-student-bg: #ecfdf5;
+  --bubble-student-border: #a7f3d0;
+  --bubble-student-text: #064e3b;
+  --error-text: #dc2626;
+  --correct-text: #059669;
+  --accent-emerald: #059669;
+  --accent-emerald-soft: rgba(5, 150, 105, 0.12);
+  --accent-blue: #2563eb;
+  --scrollbar-thumb: #cbd2d9;
+  --scrollbar-thumb-hover: #9aa5b1;
+}
+
+[data-theme="sepia"] {
+  --bg-app: #f3ead8;
+  --bg-panel: #faf4e8;
+  --bg-header: rgba(250, 244, 232, 0.88);
+  --bg-control: #efe4ce;
+  --bg-control-hover: #e5d6b8;
+  --border-subtle: #dfd0b2;
+  --border-strong: #cbb792;
+  --text-primary: #382b1e;
+  --text-muted: #75624d;
+  --bubble-teacher-bg: #faf4e8;
+  --bubble-teacher-border: #dfd0b2;
+  --bubble-teacher-text: #382b1e;
+  --bubble-student-bg: #e9f0e1;
+  --bubble-student-border: #b7cba4;
+  --bubble-student-text: #243b1b;
+  --error-text: #b91c1c;
+  --correct-text: #15803d;
+  --accent-emerald: #2f7a4d;
+  --accent-emerald-soft: rgba(47, 122, 77, 0.14);
+  --accent-blue: #2e5fa8;
+  --scrollbar-thumb: #d2c09e;
+  --scrollbar-thumb-hover: #b8a27a;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 10px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
