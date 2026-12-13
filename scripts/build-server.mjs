@@ -10,7 +10,10 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node20',
-  external: ['express', 'ws', 'dotenv', '@google/genai', 'vite'],
+  external: ['vite'],
+  banner: {
+    js: 'import { createRequire as __createRequire } from "module"; const require = __createRequire(import.meta.url);',
+  },
 });
 
-console.log('Built dist-server/server.mjs');
+console.log('Built standalone dist-server/server.mjs');

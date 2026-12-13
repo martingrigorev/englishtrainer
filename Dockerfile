@@ -1,28 +1,22 @@
-ARG NODE_IMAGE=public.ecr.aws/docker/library/node:22-bookworm-slim
-
-FROM ${NODE_IMAGE} AS builder
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS builder
 WORKDIR /app
 
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 
 COPY . .
 RUN npm run build && npm run build:server
 
-FROM ${NODE_IMAGE} AS runner
+FROM public.ecr.aws/docker/library/node:22-bookworm-slim AS runner
 WORKDIR /app
 
-ENV NODE_ENV=production
-ENV PORT=3030
-
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+ENV NODE_ENV=production \
+    PORT=3030
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
 
-RUN chown -R node:node /app
 USER node
 
 EXPOSE 3030
