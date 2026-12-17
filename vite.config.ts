@@ -24,9 +24,9 @@ export default defineConfig(() => {
           name: 'English Trainer',
           short_name: 'EngTrainer',
           description:
-            'A strict but fair English teacher for voice-based translation, vocabulary, and idiom practice.',
-          theme_color: '#0a0a0c',
-          background_color: '#0a0a0c',
+            'Голосовой тренажёр английского языка с мгновенной проверкой перевода, лексики и грамматики.',
+          theme_color: '#0B1E4B',
+          background_color: '#151619',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '/',
@@ -53,6 +53,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,

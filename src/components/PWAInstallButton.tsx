@@ -15,11 +15,11 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={() => void install()}
-        title="Install App"
-        className="flex items-center gap-1 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wider border border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] hover:opacity-90 transition-opacity shrink-0"
+        title="Установить приложение"
+        aria-label="Установить приложение"
+        className="w-9 h-9 flex items-center justify-center rounded-lg border border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] hover:opacity-90 transition-opacity shrink-0"
       >
-        <Download size={11} />
-        <span className="hidden sm:inline">Install</span>
+        <Download size={16} />
       </button>
     );
   }
@@ -30,29 +30,28 @@ export function PWAInstallButton() {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          title="Install on iPhone / iPad"
-          className="flex items-center gap-1 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wider border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors shrink-0"
+          title="Установить на iPhone / iPad"
+          aria-label="Установить на iPhone / iPad"
+          className="w-9 h-9 flex items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors shrink-0"
         >
-          <Download size={11} />
-          <span className="hidden sm:inline">Install</span>
+          <Download size={16} />
         </button>
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-sm rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl text-[var(--text-primary)] space-y-3">
+            <div className="w-full max-w-sm rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl text-[var(--text-primary)] space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-widest">
-                  Install on iPhone / iPad
-                </h3>
+                <h3 className="text-sm font-semibold">Установка на iPhone / iPad</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="p-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  aria-label="Закрыть"
+                  className="p-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </div>
-              <p className="text-xs leading-relaxed text-[var(--text-muted)] normal-case tracking-normal">
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
                 1. Нажмите кнопку <strong>Поделиться (Share)</strong> на панели Safari.
                 <br />
                 2. Прокрутите вниз и выберите <strong>На экран «Домой» (Add to Home Screen)</strong>.
@@ -60,7 +59,7 @@ export function PWAInstallButton() {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full py-2 rounded border border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] text-[10px] font-bold uppercase tracking-widest"
+                className="w-full py-2.5 rounded-lg border border-[var(--accent-emerald)] bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] text-xs font-semibold"
               >
                 Понятно
               </button>
@@ -82,9 +81,9 @@ export function OfflineIndicator() {
   }
 
   return (
-    <div className="fixed bottom-16 left-3 z-50 flex items-center gap-2 rounded border border-amber-500/50 bg-amber-500/95 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-black shadow-lg">
-      <WifiOff size={12} />
-      <span>Offline Mode — No network connection</span>
+    <div className="fixed bottom-16 left-3 z-50 flex items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-black shadow-lg">
+      <WifiOff size={13} />
+      <span>Нет сети — офлайн-режим</span>
     </div>
   );
 }

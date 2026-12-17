@@ -1,17 +1,26 @@
 appId: com.englishtrainer.desktop
 productName: English Trainer
 copyright: Copyright © 2026 English Trainer
+publish: null
 directories:
   output: release
+  buildResources: build
 asar: true
 files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
-  - public/pwa-512x512.png
-  - "!node_modules/**/*"
+  - build/icon.ico
+  - build/icon.png
+  - "!node_modules/.cache/**"
+  - "!node_modules/electron/**"
+  - "!node_modules/electron-builder/**"
+  - "!node_modules/vite/**"
+  - "!node_modules/typescript/**"
+  - "!node_modules/tsx/**"
+  - "!node_modules/esbuild/**"
 win:
-  icon: public/pwa-512x512.png
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -28,5 +37,4 @@ nsis:
   artifactName: English-Trainer-Setup-${version}.${ext}
 portable:
   artifactName: English-Trainer-Portable-${version}.${ext}
-publish: null
 npmRebuild: false

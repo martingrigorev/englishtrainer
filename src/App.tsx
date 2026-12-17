@@ -14,15 +14,19 @@ import {
   Play,
   Volume2,
   MessageSquare,
-  AlertCircle,
   GraduationCap,
   BookOpen,
   Languages,
-  Sun,
-  Moon,
   FileText,
   Quote,
-  Type as TypeIcon,
+  Moon,
+  Sun,
+  Code2,
+  Snowflake,
+  Sparkles,
+  Ghost,
+  Coffee,
+  Croissant,
   Menu,
   X,
 } from 'lucide-react';
@@ -34,22 +38,27 @@ import {
   DEFAULT_SETTINGS,
   ENGLISH_LEVELS,
   EN_RU_SOURCES,
+  FONT_FAMILIES,
   FONT_SCALES,
   PRACTICE_MODES,
   TENSES,
   THEMES,
   TOPICS,
+  UI_LANGUAGES,
   VOICES,
 } from './constants';
 import { SCHOOL_CURRICULUM, SCHOOL_GRADES } from './curriculum';
+import { getTranslations } from './i18n';
 import {
   AppSettings,
   EnglishLevel,
   EnRuSource,
+  FontFamilyId,
   FontScale,
   PracticeMode,
   Tense,
   ThemeMode,
+  UiLanguage,
 } from './types';
 
 function cn(...inputs: ClassValue[]) {
@@ -118,12 +127,22 @@ export default function App() {
           levels: validLevels.length > 0 ? validLevels : DEFAULT_SETTINGS.levels,
           tenses: validTenses.length > 0 ? validTenses : DEFAULT_SETTINGS.tenses,
           topics: validTopics.length > 0 ? validTopics : DEFAULT_SETTINGS.topics,
+          strictness:
+            typeof parsed.strictness === 'number' && parsed.strictness >= 1 && parsed.strictness <= 5
+              ? Math.round(parsed.strictness)
+              : DEFAULT_SETTINGS.strictness,
           theme: THEMES.some((t) => t.id === parsed.theme)
             ? (parsed.theme as ThemeMode)
             : DEFAULT_SETTINGS.theme,
           fontScale: FONT_SCALES.some((f) => f.id === parsed.fontScale)
             ? (parsed.fontScale as FontScale)
             : DEFAULT_SETTINGS.fontScale,
+          fontFamily: FONT_FAMILIES.some((f) => f.id === parsed.fontFamily)
+            ? (parsed.fontFamily as FontFamilyId)
+            : DEFAULT_SETTINGS.fontFamily,
+          language: UI_LANGUAGES.some((l) => l.id === parsed.language)
+            ? (parsed.language as UiLanguage)
+            : DEFAULT_SETTINGS.language,
         };
       }
     } catch {
@@ -150,15 +169,65 @@ export default function App() {
     Cookies.set('english_trainer_settings', JSON.stringify(settings), { expires: 365 });
   }, [settings]);
 
-  // Apply theme & root font size scaling cleanly
+  // Apply theme attribute & mobile browser theme-color
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
+    const themeObj = THEMES.find((t) => t.id === settings.theme) ?? THEMES[0];
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', themeObj.themeColor);
+    }
   }, [settings.theme]);
 
+  // Apply root font size
   useEffect(() => {
     const scaleObj = FONT_SCALES.find((f) => f.id === settings.fontScale) ?? FONT_SCALES[1];
     document.documentElement.style.fontSize = `${scaleObj.rootPx}px`;
   }, [settings.fontScale]);
+
+  // Apply font family globally (Open Sans default)
+  useEffect(() => {
+    const familyObj =
+      FONT_FAMILIES.find((f) => f.id === settings.fontFamily) ?? FONT_FAMILIES[0];
+    document.documentElement.style.setProperty('--app-font-family', familyObj.css);
+  }, [settings.fontFamily]);
+
+  // Update HTML lang attribute
+  useEffect(() => {
+    document.documentElement.lang = settings.language;
+  }, [settings.language]);
+
+  const cycleLanguage = () => {
+    setSettings((prev) => {
+      const idx = UI_LANGUAGES.findIndex((l) => l.id === prev.language);
+      const next = UI_LANGUAGES[(idx + 1) % UI_LANGUAGES.length];
+      return { ...prev, language: next.id };
+    });
+  };
+
+  const cycleFontFamily = () => {
+    setSettings((prev) => {
+      const idx = FONT_FAMILIES.findIndex((f) => f.id === prev.fontFamily);
+      const next = FONT_FAMILIES[(idx + 1) % FONT_FAMILIES.length];
+      return { ...prev, fontFamily: next.id };
+    });
+  };
+
+  const cycleFontScale = () => {
+    setSettings((prev) => {
+      const idx = FONT_SCALES.findIndex((f) => f.id === prev.fontScale);
+      const next = FONT_SCALES[(idx + 1) % FONT_SCALES.length];
+      return { ...prev, fontScale: next.id };
+    });
+  };
+
+  const cycleTheme = () => {
+    setSettings((prev) => {
+      const idx = THEMES.findIndex((t) => t.id === prev.theme);
+      const next = THEMES[(idx + 1) % THEMES.length];
+      return { ...prev, theme: next.id };
+    });
+  };
 
   const toggleLevel = (level: EnglishLevel) => {
     setSettings((prev) => {
@@ -246,21 +315,25 @@ export default function App() {
     }
   }, [messages]);
 
+  const t = getTranslations(settings.language);
   const currentGradeProgram = SCHOOL_CURRICULUM[settings.grade] ?? SCHOOL_CURRICULUM[1];
   const showTensesControl =
     settings.mode === 'general' &&
     settings.practiceMode === 'translation' &&
     settings.levels.some((l) => l !== 'A0');
 
-  const activeSessionBadge =
-    settings.mode === 'school'
-      ? `School ${settings.grade} кл (${currentGradeProgram.cefr})`
-      : settings.levels.join('/');
-  const activePracticeMeta =
-    PRACTICE_MODES.find((m) => m.id === settings.practiceMode) ?? PRACTICE_MODES[0];
+  const currentLangMeta = UI_LANGUAGES.find((l) => l.id === settings.language) ?? UI_LANGUAGES[0];
+  const currentFontFamilyMeta =
+    FONT_FAMILIES.find((f) => f.id === settings.fontFamily) ?? FONT_FAMILIES[0];
+  const currentFontScaleMeta =
+    FONT_SCALES.find((f) => f.id === settings.fontScale) ?? FONT_SCALES[1];
+  const currentThemeMeta = THEMES.find((th) => th.id === settings.theme) ?? THEMES[0];
 
   return (
-    <div className="flex h-[100dvh] w-full bg-[var(--bg-app)] text-[var(--text-primary)] font-mono overflow-hidden selection:bg-emerald-500/30 transition-colors duration-200 relative">
+    <div
+      style={{ fontFamily: currentFontFamilyMeta.css }}
+      className="flex h-[100dvh] w-full bg-[var(--bg-app)] text-[var(--text-primary)] overflow-hidden selection:bg-emerald-500/30 transition-colors duration-200 relative"
+    >
       {/* Mobile Drawer Backdrop */}
       {isSidebarOpen && (
         <div
@@ -273,125 +346,106 @@ export default function App() {
       {/* Left Sidebar (Desktop static / Mobile slide-over drawer) */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 w-[86vw] max-w-[360px] md:static md:z-auto md:w-[360px] xl:w-[390px] shrink-0 flex flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] transition-transform duration-200 ease-out md:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 w-[85vw] max-w-[340px] md:static md:z-auto md:w-[340px] xl:w-[370px] shrink-0 flex flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] transition-transform duration-200 ease-out md:translate-x-0',
           isSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         )}
       >
-        {/* Top Section: Compact Dual Voice Visualizers */}
-        <div className="border-b border-[var(--border-subtle)] px-5 py-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[2px] text-[var(--text-muted)]">
+        {/* Top Compact Voice Section */}
+        <div className="border-b border-[var(--border-subtle)] px-4 py-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[1.5px] text-[var(--text-muted)]">
             <div className="flex items-center gap-2">
-              <Volume2 size={12} />
-              <span>Voice Processors</span>
+              <Volume2 size={13} />
+              <span>{t.lessonSettings}</span>
             </div>
             <button
               type="button"
               onClick={() => setIsSidebarOpen(false)}
-              aria-label="Close settings menu"
+              aria-label={t.closeSettings}
               className="md:hidden p-1 -mr-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)]"
             >
               <X size={14} />
             </button>
           </div>
 
-          <div className="flex w-full justify-around items-center py-1">
-            {/* Instructor Visualizer (Left) */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="relative w-24 h-24 flex items-center justify-center">
+          {/* Compact Dual Voice Indicators */}
+          <div className="flex items-center justify-around py-0.5">
+            <div className="flex items-center gap-2.5">
+              <div className="relative w-10 h-10 flex items-center justify-center">
                 <motion.div
                   animate={{
-                    scale: 1 + teacherLevel * 1.8,
-                    opacity: isConnected ? 0.9 : 0.25,
+                    scale: 1 + teacherLevel * 0.9,
+                    opacity: isConnected ? 0.85 : 0.2,
                   }}
+                  transition={{ duration: 0.08 }}
                   className={cn(
-                    'w-16 h-16 rounded-full blur-xl transition-colors duration-500',
-                    isConnected ? 'bg-blue-500/40' : 'bg-current/5'
+                    'absolute inset-0 rounded-full blur-md',
+                    isConnected ? 'bg-blue-500/40' : 'bg-transparent'
                   )}
                 />
                 <motion.div
-                  animate={{
-                    scale: 1 + teacherLevel * 1.35,
-                    rotate: isConnected ? 360 : 0,
-                  }}
-                  transition={{
-                    rotate: { duration: 10, repeat: Infinity, ease: 'linear' },
-                    scale: { type: 'spring', stiffness: 300, damping: 20 },
-                  }}
+                  animate={{ scale: 1 + teacherLevel * 0.25 }}
+                  transition={{ duration: 0.08 }}
                   className={cn(
-                    'absolute w-16 h-16 rounded-full border-2 border-dashed flex items-center justify-center',
-                    isConnected ? 'border-blue-500/50' : 'border-[var(--border-strong)]'
+                    'relative w-9 h-9 rounded-full border border-dashed flex items-center justify-center',
+                    isConnected
+                      ? 'border-blue-500/60 bg-blue-500/10'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-control)]'
                   )}
                 >
-                  <div
-                    className={cn(
-                      'w-10 h-10 rounded-full border border-[var(--border-subtle)] flex items-center justify-center',
-                      isConnected ? 'bg-blue-500/10' : 'bg-[var(--bg-control)]'
-                    )}
-                  >
-                    <Volume2
-                      size={16}
-                      className={isConnected ? 'text-[var(--accent-blue)]' : 'text-[var(--text-muted)]'}
-                    />
-                  </div>
+                  <Volume2
+                    size={15}
+                    className={isConnected ? 'text-[var(--accent-blue)]' : 'text-[var(--text-muted)]'}
+                  />
                 </motion.div>
               </div>
-              <span className="text-[9px] uppercase tracking-widest text-[var(--text-muted)]">
-                Instructor
+              <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                {t.instructor}
               </span>
             </div>
 
-            {/* Student Visualizer (Right) */}
-            <div className="flex flex-col items-center gap-2">
-              <div className="relative w-24 h-24 flex items-center justify-center">
+            <div className="h-6 w-px bg-[var(--border-subtle)]" />
+
+            <div className="flex items-center gap-2.5">
+              <div className="relative w-10 h-10 flex items-center justify-center">
                 <motion.div
                   animate={{
-                    scale: 1 + studentLevel * 1.8,
-                    opacity: isConnected && !isPaused ? 0.9 : 0.25,
+                    scale: 1 + studentLevel * 0.9,
+                    opacity: isConnected && !isPaused ? 0.85 : 0.2,
                   }}
+                  transition={{ duration: 0.08 }}
                   className={cn(
-                    'w-16 h-16 rounded-full blur-xl transition-colors duration-500',
-                    isConnected && !isPaused ? 'bg-emerald-500/40' : 'bg-current/5'
+                    'absolute inset-0 rounded-full blur-md',
+                    isConnected && !isPaused ? 'bg-emerald-500/40' : 'bg-transparent'
                   )}
                 />
                 <motion.div
-                  animate={{
-                    scale: 1 + studentLevel * 1.35,
-                    rotate: isConnected && !isPaused ? 360 : 0,
-                  }}
-                  transition={{
-                    rotate: { duration: 10, repeat: Infinity, ease: 'linear' },
-                    scale: { type: 'spring', stiffness: 300, damping: 20 },
-                  }}
+                  animate={{ scale: 1 + studentLevel * 0.25 }}
+                  transition={{ duration: 0.08 }}
                   className={cn(
-                    'absolute w-16 h-16 rounded-full border-2 border-dashed flex items-center justify-center',
-                    isConnected && !isPaused ? 'border-emerald-500/50' : 'border-[var(--border-strong)]'
+                    'relative w-9 h-9 rounded-full border border-dashed flex items-center justify-center',
+                    isConnected && !isPaused
+                      ? 'border-emerald-500/60 bg-emerald-500/10'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-control)]'
                   )}
                 >
-                  <div
-                    className={cn(
-                      'w-10 h-10 rounded-full border border-[var(--border-subtle)] flex items-center justify-center',
-                      isConnected && !isPaused ? 'bg-emerald-500/10' : 'bg-[var(--bg-control)]'
-                    )}
-                  >
-                    {isRecording ? (
-                      <Mic size={16} className="text-[var(--accent-emerald)]" />
-                    ) : (
-                      <MicOff size={16} className="text-[var(--text-muted)]" />
-                    )}
-                  </div>
+                  {isRecording ? (
+                    <Mic size={15} className="text-[var(--accent-emerald)]" />
+                  ) : (
+                    <MicOff size={15} className="text-[var(--text-muted)]" />
+                  )}
                 </motion.div>
               </div>
-              <span className="text-[9px] uppercase tracking-widest text-[var(--text-muted)]">
-                Student
+              <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                {t.student}
               </span>
             </div>
           </div>
 
-          {/* Voice Controls */}
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
-            <div className="flex items-center justify-between gap-3">
+          {/* Voice Model & Speed / Pitch */}
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <div className="flex items-center justify-between gap-2.5">
               <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-                Voice Model
+                {t.voice}
               </label>
               <select
                 value={settings.voice}
@@ -408,7 +462,7 @@ export default function App() {
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Speed: {settings.speed}x
+                  {t.speed}: {settings.speed}x
                 </label>
                 <input
                   type="range"
@@ -424,7 +478,7 @@ export default function App() {
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Pitch: {settings.pitch}x
+                  {t.pitch}: {settings.pitch}x
                 </label>
                 <input
                   type="range"
@@ -442,12 +496,12 @@ export default function App() {
           </div>
         </div>
 
-        {/* Middle Section: Simplified Configuration */}
-        <div className="flex-1 px-5 py-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
-          {/* Profile Toggle: General vs Kids / School */}
+        {/* Simplified Scrollable Settings */}
+        <div className="flex-1 px-4 py-3.5 flex flex-col gap-3.5 overflow-y-auto custom-scrollbar">
+          {/* Profile Toggle */}
           <div className="space-y-1.5">
             <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-              Program Profile
+              {t.profile}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -461,7 +515,7 @@ export default function App() {
                 )}
               >
                 <Languages size={12} />
-                <span>General</span>
+                <span>{t.general}</span>
               </button>
               <button
                 type="button"
@@ -474,17 +528,17 @@ export default function App() {
                 )}
               >
                 <GraduationCap size={12} />
-                <span>Kids 1–11</span>
+                <span>{t.schoolGrades}</span>
               </button>
             </div>
           </div>
 
-          {/* Training Focus: 4 Modes */}
+          {/* Training Focus */}
           <div className="space-y-1.5">
             <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-              Training Mode
+              {t.practiceMode}
             </label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {PRACTICE_MODES.map((modeItem) => {
                 const isActive = settings.practiceMode === modeItem.id;
                 return (
@@ -494,20 +548,17 @@ export default function App() {
                     onClick={() => setSettings({ ...settings, practiceMode: modeItem.id })}
                     title={modeItem.hint}
                     className={cn(
-                      'flex flex-col items-start gap-0.5 py-1.5 px-2.5 rounded border transition-all text-left',
+                      'flex items-center gap-1.5 py-1.5 px-2 rounded border transition-all text-left text-[10px] font-bold uppercase tracking-wider',
                       isActive
                         ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
                         : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     )}
                   >
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-                      {modeItem.id === 'translation' && <MessageSquare size={11} />}
-                      {modeItem.id === 'vocabulary' && <BookOpen size={11} />}
-                      {modeItem.id === 'en_ru_passage' && <FileText size={11} />}
-                      {modeItem.id === 'idioms' && <Quote size={11} />}
-                      <span>{modeItem.label}</span>
-                    </div>
-                    <span className="text-[9px] opacity-75 leading-tight">{modeItem.hint}</span>
+                    {modeItem.id === 'translation' && <MessageSquare size={11} />}
+                    {modeItem.id === 'vocabulary' && <BookOpen size={11} />}
+                    {modeItem.id === 'en_ru_passage' && <FileText size={11} />}
+                    {modeItem.id === 'idioms' && <Quote size={11} />}
+                    <span className="truncate">{modeItem.label}</span>
                   </button>
                 );
               })}
@@ -518,7 +569,7 @@ export default function App() {
           {settings.practiceMode === 'en_ru_passage' && (
             <div className="space-y-1.5">
               <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                EN → RU Sources
+                {t.enRuSources}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {EN_RU_SOURCES.map((source) => (
@@ -540,12 +591,12 @@ export default function App() {
             </div>
           )}
 
-          {/* School Grade 1-11 Selector OR CEFR Levels */}
+          {/* School Grade 1-11 OR CEFR Levels */}
           {settings.mode === 'school' ? (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  School Grade (Класс)
+                  {t.gradeLabel}
                 </label>
                 <span className="text-[9px] font-bold text-[var(--accent-emerald)]">
                   {currentGradeProgram.cefr}
@@ -575,17 +626,14 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <div className="p-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[10px] leading-relaxed text-[var(--text-muted)] space-y-1">
-                <div className="font-bold text-[var(--text-primary)]">
-                  {currentGradeProgram.title}
-                </div>
-                <div>{currentGradeProgram.goal}</div>
+              <div className="p-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[10px] leading-snug text-[var(--text-muted)]">
+                <span className="font-bold text-[var(--text-primary)]">{currentGradeProgram.title}: </span>
+                <span>{currentGradeProgram.goal}</span>
               </div>
 
-              {/* Per-Grade Curriculum Topics */}
               <div className="space-y-1.5">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Grade Topics (Темы {settings.grade} класса)
+                  {t.gradeTopics(settings.grade)}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {['General', ...currentGradeProgram.topics].map((topic) => (
@@ -606,10 +654,9 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Per-Grade Grammar Structures */}
               <div className="space-y-1.5">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Grade Grammar (Грамматика {settings.grade} класса)
+                  {t.gradeGrammar(settings.grade)}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {['General', ...currentGradeProgram.grammar].map((grammarItem) => (
@@ -634,12 +681,10 @@ export default function App() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  English Level (Max 3)
+                  {t.levelMax3}
                 </label>
                 {settings.levels.includes('A0') && (
-                  <span className="text-[9px] text-[var(--accent-emerald)]">
-                    A0: простые фразы
-                  </span>
+                  <span className="text-[9px] text-[var(--accent-emerald)]">{t.a0Hint}</span>
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -662,11 +707,11 @@ export default function App() {
             </div>
           )}
 
-          {/* Tenses (shown only in General + Translation + A1+) */}
+          {/* Tenses */}
           {showTensesControl && (
             <div className="space-y-1.5">
               <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                Tenses
+                {t.tenses}
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {TENSES.map((tense) => (
@@ -691,7 +736,7 @@ export default function App() {
           {/* Topics */}
           <div className="space-y-1.5">
             <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-              {settings.mode === 'school' ? 'Interest Topics (Доп. темы)' : 'Topics'}
+              {t.topics}
             </label>
             <div className="flex flex-wrap gap-1.5">
               {TOPICS.map((topic) => (
@@ -714,12 +759,12 @@ export default function App() {
 
           {/* Strictness */}
           <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                Strictness
+                {t.strictness}
               </label>
-              <span className="text-[10px] font-bold text-[var(--text-primary)]">
-                {settings.strictness}/5
+              <span className="text-[10px] font-bold text-[var(--accent-emerald)]">
+                {settings.strictness}/5 · {t.strictnessLevels[settings.strictness] ?? t.strictnessLevels[3]}
               </span>
             </div>
             <input
@@ -731,226 +776,136 @@ export default function App() {
               onChange={(e) =>
                 setSettings({ ...settings, strictness: parseInt(e.target.value, 10) })
               }
-              className="w-full accent-emerald-500 h-1 bg-[var(--bg-control)] rounded-lg appearance-none cursor-pointer"
+              className="w-full accent-emerald-500 h-1.5 bg-[var(--bg-control)] rounded-lg appearance-none cursor-pointer"
             />
           </div>
         </div>
 
-        {/* Pinned Action Buttons */}
-        <div className="p-4 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-2.5 bg-[var(--bg-panel)]">
+        {/* Pinned Sidebar Actions */}
+        <div className="p-3.5 border-t border-[var(--border-subtle)] grid grid-cols-2 gap-2 bg-[var(--bg-panel)]">
           <button
             type="button"
             onClick={handleRestart}
-            className="flex items-center justify-center gap-2 bg-[var(--bg-control)] hover:bg-[var(--bg-control-hover)] border border-[var(--border-strong)] py-2 rounded text-[10px] uppercase tracking-widest transition-colors"
+            className="flex items-center justify-center gap-1.5 bg-[var(--bg-control)] hover:bg-[var(--bg-control-hover)] border border-[var(--border-strong)] py-2 rounded text-[10px] uppercase tracking-widest transition-colors"
           >
             <RotateCcw size={13} />
-            Restart
+            {t.restart}
           </button>
           <button
             type="button"
             onClick={() => isConnected && setIsPaused(!isPaused)}
             disabled={!isConnected}
             className={cn(
-              'flex items-center justify-center gap-2 border py-2 rounded text-[10px] uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
+              'flex items-center justify-center gap-1.5 border py-2 rounded text-[10px] uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
               isPaused
                 ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
                 : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)] hover:bg-[var(--bg-control-hover)]'
             )}
           >
             {isPaused ? <Play size={13} /> : <Pause size={13} />}
-            {isPaused ? 'Resume' : 'Pause'}
+            {isPaused ? t.resume : t.pause}
           </button>
         </div>
       </aside>
 
-      {/* Main Content: Full-screen Chat Log */}
+      {/* Main Chat Container */}
       <main className="flex-1 flex flex-col bg-[var(--bg-app)] relative min-w-0">
-        {/* Header */}
-        <header className="h-12 sm:h-14 border-b border-[var(--border-subtle)] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 bg-[var(--bg-header)] backdrop-blur-md z-10 shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        {/* Clean Minimal Single Header — Click-cycle Icon Controls Only (Zero Dropdowns) */}
+        <header className="h-12 border-b border-[var(--border-subtle)] px-3 sm:px-5 flex items-center justify-between gap-2 bg-[var(--bg-header)] backdrop-blur-md z-20 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsSidebarOpen(true)}
-              aria-label="Open settings menu"
+              aria-label={t.openSettings}
               className="md:hidden p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] shrink-0"
             >
               <Menu size={16} />
             </button>
-            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <h1 className="text-xs sm:text-sm font-bold tracking-[2px] sm:tracking-[3px] uppercase truncate">
+            <h1 className="text-xs sm:text-sm font-bold tracking-[2px] uppercase truncate">
               English Trainer
             </h1>
-            <span className="hidden md:inline text-[10px] uppercase tracking-wider text-[var(--text-muted)] border-l border-[var(--border-strong)] pl-3 truncate">
-              {activeSessionBadge} • {activePracticeMeta.label}
-            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-4 text-[10px] text-[var(--text-muted)] uppercase tracking-wider shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <PWAInstallButton />
 
-            {/* Font Size Selector */}
-            <div className="flex items-center gap-0.5 sm:gap-1 border border-[var(--border-strong)] rounded bg-[var(--bg-control)] p-0.5">
-              <TypeIcon size={11} className="hidden sm:block mx-1 opacity-70" />
-              {FONT_SCALES.map((scale) => (
-                <button
-                  key={scale.id}
-                  type="button"
-                  onClick={() => setSettings({ ...settings, fontScale: scale.id })}
-                  className={cn(
-                    'px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors',
-                    settings.fontScale === scale.id
-                      ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                      : 'hover:text-[var(--text-primary)]'
-                  )}
-                >
-                  {scale.label}
-                </button>
-              ))}
-            </div>
+            {/* Language Cycle Button (RU / EN / ES) */}
+            <button
+              type="button"
+              onClick={cycleLanguage}
+              aria-label={t.languageTitle(currentLangMeta.label)}
+              title={t.languageTitle(currentLangMeta.label)}
+              className="w-8 h-8 flex items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors text-[11px] font-bold tracking-tight"
+            >
+              {currentLangMeta.code}
+            </button>
 
-            {/* Theme Selector: Dark / Light / Sepia */}
-            <div className="flex items-center gap-0.5 sm:gap-1 border border-[var(--border-strong)] rounded bg-[var(--bg-control)] p-0.5">
-              {THEMES.map((themeItem) => (
-                <button
-                  key={themeItem.id}
-                  type="button"
-                  onClick={() => setSettings({ ...settings, theme: themeItem.id })}
-                  title={themeItem.label}
-                  className={cn(
-                    'flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold transition-colors',
-                    settings.theme === themeItem.id
-                      ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
-                      : 'hover:text-[var(--text-primary)]'
-                  )}
-                >
-                  {themeItem.id === 'dark' && <Moon size={10} />}
-                  {themeItem.id === 'light' && <Sun size={10} />}
-                  {themeItem.id === 'sepia' && <FileText size={10} />}
-                  <span className="hidden sm:inline">{themeItem.label}</span>
-                </button>
-              ))}
-            </div>
+            {/* Font Family Cycle Button (First Letter of 8 Fonts, Default Open Sans) */}
+            <button
+              type="button"
+              onClick={cycleFontFamily}
+              aria-label={t.fontFamilyTitle(currentFontFamilyMeta.label)}
+              title={t.fontFamilyTitle(currentFontFamilyMeta.label)}
+              style={{ fontFamily: currentFontFamilyMeta.css }}
+              className="w-8 h-8 flex items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors text-sm font-bold"
+            >
+              {currentFontFamilyMeta.short}
+            </button>
 
-            <div className="hidden lg:flex items-center gap-4">
-              <div className="flex items-center gap-1.5">
-                <span className="opacity-60">Status:</span>
-                <span className={isConnected ? 'text-[var(--accent-emerald)]' : 'text-red-500'}>
-                  {isConnected ? 'Connected' : 'Disconnected'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="opacity-60">Session:</span>
-                <span>{isConnected ? (isPaused ? 'Paused' : 'Active') : 'Standby'}</span>
-              </div>
-            </div>
+            {/* Font Size Cycle Button (S / M / L / XL) */}
+            <button
+              type="button"
+              onClick={cycleFontScale}
+              aria-label={t.fontSizeTitle(currentFontScaleMeta.label)}
+              title={t.fontSizeTitle(currentFontScaleMeta.label)}
+              className="w-8 h-8 flex items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors text-[11px] font-bold"
+            >
+              {currentFontScaleMeta.label}
+            </button>
+
+            {/* Theme Cycle Button (Symbolic Theme Icon + Accent Dot) */}
+            <button
+              type="button"
+              onClick={cycleTheme}
+              aria-label={t.themeTitle(t.themes[settings.theme])}
+              title={t.themeTitle(t.themes[settings.theme])}
+              className="w-8 h-8 flex items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors relative"
+            >
+              {settings.theme === 'dark' && <Moon size={15} />}
+              {settings.theme === 'light' && <Sun size={15} />}
+              {settings.theme === 'monokai' && <Code2 size={15} />}
+              {settings.theme === 'nord' && <Snowflake size={15} />}
+              {settings.theme === 'midnight' && <Sparkles size={15} />}
+              {settings.theme === 'dracula' && <Ghost size={15} />}
+              {settings.theme === 'coffee' && <Coffee size={15} />}
+              {settings.theme === 'light-coffee' && <Croissant size={15} />}
+              <span
+                className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full border border-[var(--bg-panel)]"
+                style={{ backgroundColor: currentThemeMeta.swatch }}
+              />
+            </button>
           </div>
         </header>
 
-        {/* Mobile Compact Top Voice Indicators */}
-        <div className="md:hidden px-3 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] flex items-center justify-between gap-2 shrink-0">
-          {/* Instructor Mini Indicator (Left) */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="relative w-7 h-7 flex items-center justify-center shrink-0">
-              <motion.div
-                animate={{
-                  scale: 1 + teacherLevel * 0.45,
-                  opacity: isConnected ? 0.85 : 0.2,
-                }}
-                className={cn(
-                  'absolute inset-0 rounded-full blur-sm',
-                  isConnected ? 'bg-blue-500/40' : 'bg-transparent'
-                )}
-              />
-              <motion.div
-                animate={{ scale: 1 + teacherLevel * 0.25 }}
-                className={cn(
-                  'relative w-7 h-7 rounded-full border border-dashed flex items-center justify-center',
-                  isConnected
-                    ? 'border-blue-500/60 bg-blue-500/10'
-                    : 'border-[var(--border-strong)] bg-[var(--bg-control)]'
-                )}
-              >
-                <Volume2
-                  size={12}
-                  className={isConnected ? 'text-[var(--accent-blue)]' : 'text-[var(--text-muted)]'}
-                />
-              </motion.div>
-            </div>
-            <div className="flex flex-col gap-1 min-w-0">
-              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] leading-none">
-                Instructor
-              </span>
-              <div className="w-14 h-1 bg-[var(--bg-control)] rounded-full overflow-hidden">
-                <motion.div
-                  animate={{ width: `${Math.min(100, teacherLevel * 100)}%` }}
-                  className="h-full bg-blue-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Center Session Pill */}
-          <div className="px-2 py-0.5 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[9px] uppercase tracking-wider text-[var(--text-muted)] truncate max-w-[38%]">
-            {activeSessionBadge} • {activePracticeMeta.label}
-          </div>
-
-          {/* Student Mini Indicator (Right) */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex flex-col items-end gap-1 min-w-0">
-              <span className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] leading-none">
-                Student
-              </span>
-              <div className="w-14 h-1 bg-[var(--bg-control)] rounded-full overflow-hidden flex justify-end">
-                <motion.div
-                  animate={{ width: `${Math.min(100, studentLevel * 100)}%` }}
-                  className="h-full bg-emerald-500"
-                />
-              </div>
-            </div>
-            <div className="relative w-7 h-7 flex items-center justify-center shrink-0">
-              <motion.div
-                animate={{
-                  scale: 1 + studentLevel * 0.45,
-                  opacity: isConnected && !isPaused ? 0.85 : 0.2,
-                }}
-                className={cn(
-                  'absolute inset-0 rounded-full blur-sm',
-                  isConnected && !isPaused ? 'bg-emerald-500/40' : 'bg-transparent'
-                )}
-              />
-              <motion.div
-                animate={{ scale: 1 + studentLevel * 0.25 }}
-                className={cn(
-                  'relative w-7 h-7 rounded-full border border-dashed flex items-center justify-center',
-                  isConnected && !isPaused
-                    ? 'border-emerald-500/60 bg-emerald-500/10'
-                    : 'border-[var(--border-strong)] bg-[var(--bg-control)]'
-                )}
-              >
-                {isRecording ? (
-                  <Mic size={12} className="text-[var(--accent-emerald)]" />
-                ) : (
-                  <MicOff size={12} className="text-[var(--text-muted)]" />
-                )}
-              </motion.div>
-            </div>
-          </div>
-        </div>
-
-        {/* Chat Log */}
-        <div ref={chatContainerRef} className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-6 md:p-8 space-y-4 sm:space-y-5 custom-scrollbar">
+        {/* Full-Height Chat Log */}
+        <div
+          ref={chatContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto px-3 py-4 sm:px-6 sm:py-5 space-y-3.5 sm:space-y-4 custom-scrollbar"
+        >
           <AnimatePresence initial={false}>
             {messages.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-[var(--text-muted)] space-y-4 opacity-75 text-center px-4">
-                <MessageSquare size={44} strokeWidth={1} />
-                <p className="text-xs uppercase tracking-[2px]">Waiting for session to start...</p>
+              <div className="h-full flex flex-col items-center justify-center text-[var(--text-muted)] space-y-4 text-center px-4">
+                <MessageSquare size={40} strokeWidth={1.2} className="opacity-70" />
+                <p className="text-xs uppercase tracking-[2px] opacity-80">
+                  {t.readyTitle}
+                </p>
                 {!isConnected && (
                   <button
                     type="button"
                     onClick={handleStart}
-                    className="px-6 py-2.5 bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald)] text-[var(--accent-emerald)] rounded hover:opacity-90 transition-all text-[10px] uppercase tracking-widest font-bold"
+                    className="px-6 py-2.5 bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald)] text-[var(--accent-emerald)] rounded-lg hover:opacity-90 transition-all text-xs uppercase tracking-widest font-bold"
                   >
-                    Initialize Teacher
+                    {t.startSession}
                   </button>
                 )}
               </div>
@@ -958,30 +913,31 @@ export default function App() {
             {messages.map((msg) => (
               <motion.div
                 key={msg.id}
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={cn(
-                  'flex flex-col gap-1.5 max-w-[92%] sm:max-w-[85%] md:max-w-[82%]',
-                  msg.role === 'teacher' ? 'mr-auto' : 'ml-auto items-end'
+                  'flex flex-col gap-1 max-w-[90%] sm:max-w-[82%] md:max-w-[76%]',
+                  msg.role === 'teacher' ? 'mr-auto items-start' : 'ml-auto items-end'
                 )}
               >
-                <div className="flex items-center gap-2 text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
-                  {msg.role === 'teacher' ? 'Instructor' : 'Student'}
+                <div className="flex items-center gap-1.5 text-[9px] uppercase tracking-wider text-[var(--text-muted)] px-0.5">
+                  <span>{msg.role === 'teacher' ? t.teacherSpeaker : t.studentSpeaker}</span>
                   <span className="opacity-40">•</span>
-                  {new Date(msg.timestamp).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
+                  <span>
+                    {new Date(msg.timestamp).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
                 </div>
                 <div
                   className={cn(
-                    'px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-lg text-sm leading-relaxed border',
+                    'px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl text-sm leading-relaxed border',
                     msg.role === 'teacher'
-                      ? 'bg-[var(--bubble-teacher-bg)] border-[var(--bubble-teacher-border)] text-[var(--bubble-teacher-text)]'
-                      : 'bg-[var(--bubble-student-bg)] border-[var(--bubble-student-border)] text-[var(--bubble-student-text)]'
+                      ? 'bg-[var(--bubble-teacher-bg)] border-[var(--bubble-teacher-border)] text-[var(--bubble-teacher-text)] rounded-tl-sm'
+                      : 'bg-[var(--bubble-student-bg)] border-[var(--bubble-student-border)] text-[var(--bubble-student-text)] rounded-tr-sm'
                   )}
                 >
-                  {/* Grammar & Vocabulary Highlighting Logic */}
                   <div className="whitespace-pre-wrap">
                     {msg.text.split(/(\[(?:ERROR|CORRECT):.*?\])/).map((part, i) => {
                       if (part.startsWith('[ERROR:') && part.endsWith(']')) {
@@ -1010,77 +966,47 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* Footer / Input Status */}
-        <footer className="h-14 sm:h-16 border-t border-[var(--border-subtle)] px-3 sm:px-6 flex items-center gap-2.5 sm:gap-5 bg-[var(--bg-header)] shrink-0">
-          <div
-            className={cn(
-              'flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full border transition-all shrink-0',
-              isRecording
-                ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
-                : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)]'
-            )}
-          >
-            {isRecording ? <Mic size={14} className="animate-pulse" /> : <MicOff size={14} />}
-            <span className="text-[10px] uppercase tracking-wider sm:tracking-widest font-bold">
-              {isConnected && isPaused
-                ? 'Paused'
-                : isRecording
-                ? 'Listening...'
-                : 'Mic Off'}
-            </span>
-          </div>
-
-          <div className="flex-1 flex items-center gap-4 min-w-0">
-            <div className="h-1.5 flex-1 bg-[var(--bg-control)] rounded-full overflow-hidden relative">
-              <motion.div
-                animate={{ width: `${teacherLevel * 100}%` }}
-                className="h-full bg-blue-500 absolute left-0"
-              />
-              <motion.div
-                animate={{ width: `${studentLevel * 100}%` }}
-                className="h-full bg-emerald-500 absolute right-0"
-              />
-            </div>
-          </div>
-
-          {/* Mobile Quick Controls (Pause & Restart without opening drawer) */}
-          <div className="flex md:hidden items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => isConnected && setIsPaused(!isPaused)}
-              disabled={!isConnected}
-              aria-label={isPaused ? 'Resume session' : 'Pause session'}
+        {/* Minimal Footer: High-Sensitivity Dialogue Activity Bar + Restart Chat Button Only */}
+        <footer className="h-14 border-t border-[var(--border-subtle)] px-3 sm:px-5 flex items-center gap-3 bg-[var(--bg-header)] shrink-0">
+          <div className="flex-1 flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
               className={cn(
-                'p-1.5 rounded border transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-                isPaused
+                'w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-colors',
+                isRecording
                   ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
                   : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)]'
               )}
             >
-              {isPaused ? <Play size={14} /> : <Pause size={14} />}
-            </button>
-            <button
-              type="button"
-              onClick={handleRestart}
-              aria-label="Restart session"
-              className="p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              {isRecording ? <Mic size={13} className="animate-pulse" /> : <MicOff size={13} />}
+            </span>
+            <div
+              className="h-2.5 flex-1 bg-[var(--bg-control)] rounded-full overflow-hidden relative border border-[var(--border-subtle)]"
+              aria-label={t.dialogueAria}
             >
-              <RotateCcw size={14} />
-            </button>
+              <motion.div
+                animate={{ width: `${Math.min(100, teacherLevel * 100)}%` }}
+                transition={{ duration: 0.05, ease: 'linear' }}
+                className="h-full bg-[var(--accent-blue)] absolute left-0 top-0 shadow-[0_0_10px_var(--accent-blue)]"
+              />
+              <motion.div
+                animate={{ width: `${Math.min(100, studentLevel * 100)}%` }}
+                transition={{ duration: 0.05, ease: 'linear' }}
+                className="h-full bg-[var(--accent-emerald)] absolute right-0 top-0 shadow-[0_0_10px_var(--accent-emerald)]"
+              />
+            </div>
           </div>
 
-          <div className="hidden md:flex items-center gap-2 text-[10px] text-[var(--text-muted)] uppercase tracking-widest shrink-0">
-            <AlertCircle size={13} />
-            <span>
-              {settings.practiceMode === 'vocabulary'
-                ? 'Say the English word or phrase'
-                : settings.practiceMode === 'en_ru_passage'
-                ? 'Translate the passage into Russian'
-                : settings.practiceMode === 'idioms'
-                ? 'Explain the idiom in Russian'
-                : 'Speak clearly in English'}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={handleRestart}
+            aria-label={t.restartChat}
+            title={t.restartChat}
+            className="h-9 px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] flex items-center justify-center gap-1.5 text-[10px] uppercase tracking-wider font-bold transition-colors shrink-0"
+          >
+            <RotateCcw size={14} />
+            <span className="hidden sm:inline">{t.restart}</span>
+          </button>
         </footer>
       </main>
       <OfflineIndicator />

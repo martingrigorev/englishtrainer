@@ -21,7 +21,7 @@ class AppErrorBoundary extends Component<{children: ReactNode}, ErrorBoundarySta
   render() {
     if (this.state.error) {
       return (
-        <div className="min-h-screen bg-[#151619] text-[#e6e6e6] font-mono p-6 flex items-center justify-center">
+        <div className="min-h-screen bg-[#151619] text-[#eceef2] font-mono p-6 flex items-center justify-center">
           <div className="max-w-xl w-full rounded-lg border border-red-500/50 bg-[#1a1b1e] p-5 space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider text-red-400">
               Application Render Error
@@ -37,7 +37,11 @@ class AppErrorBoundary extends Component<{children: ReactNode}, ErrorBoundarySta
   }
 }
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+const isAndroidShell = Boolean(
+  (window as {AndroidTrainer?: unknown}).AndroidTrainer
+);
+
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isAndroidShell) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker.register('/sw.js', {scope: '/'}).catch(() => {});
   });

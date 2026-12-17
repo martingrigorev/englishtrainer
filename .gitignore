@@ -1,10 +1,16 @@
 node_modules/
-build/
+build/*
+!build/icon.ico
+!build/icon.png
 dist/
 dist-server/
 dist-electron/
 release/
 coverage/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/app/src/main/assets/
 .DS_Store
 *.log
 .env*

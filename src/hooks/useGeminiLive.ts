@@ -1,27 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type {
+  ClientLiveEvent,
+  DirectLiveController,
+} from '../lib/directGeminiLive';
 import { AppSettings, ChatMessage } from '../types';
-
-type ServerWsMessage =
-  | { type: 'connected' }
-  | { type: 'closed' }
-  | { type: 'error'; message: string }
-  | { type: 'interrupted' }
-  | { type: 'audio'; data: string }
-  | {
-      type: 'transcript';
-      role: 'teacher' | 'student';
-      turnId: string;
-      text: string;
-      isFinal?: boolean;
-    }
-  | {
-      type: 'annotate_turn';
-      studentTurnId: string;
-      teacherTurnId: string;
-      studentText?: string;
-      teacherText?: string;
-      isCorrect?: boolean;
-    };
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -41,6 +23,40 @@ function base64ToInt16Array(base64: string): Int16Array {
   return new Int16Array(bytes.buffer);
 }
 
+function downsampleTo16k(input: Float32Array, inputSampleRate: number): Float32Array {
+  if (inputSampleRate === 16000 || inputSampleRate <= 0) {
+    return input;
+  }
+  const ratio = inputSampleRate / 16000;
+  const outLength = Math.max(1, Math.floor(input.length / ratio));
+  const result = new Float32Array(outLength);
+  for (let i = 0; i < outLength; i++) {
+    const srcIndex = i * ratio;
+    const idx0 = Math.floor(srcIndex);
+    const idx1 = Math.min(input.length - 1, idx0 + 1);
+    const frac = srcIndex - idx0;
+    result[i] = input[idx0] * (1 - frac) + input[idx1] * frac;
+  }
+  return result;
+}
+
+function resolveLiveWsUrl(): string {
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/api/live`;
+}
+
+function getAndroidBridge(): { getApiKey?: () => string } | undefined {
+  return (window as { AndroidTrainer?: { getApiKey?: () => string } }).AndroidTrainer;
+}
+
+function createAudioContext(preferredRate: number): AudioContext {
+  try {
+    return new AudioContext({ sampleRate: preferredRate });
+  } catch {
+    return new AudioContext();
+  }
+}
+
 export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   const [isConnected, setIsConnected] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -49,11 +65,13 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   const [teacherLevel, setTeacherLevel] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const directRef = useRef<DirectLiveController | null>(null);
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
   const outputAudioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const muteGainRef = useRef<GainNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
@@ -101,13 +119,16 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
         setTeacherLevel(0);
         return;
       }
-      const dataArray = new Uint8Array(analyser.frequencyBinCount);
-      analyser.getByteFrequencyData(dataArray);
-      let sum = 0;
+      const dataArray = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(dataArray);
+      let sumSq = 0;
       for (let i = 0; i < dataArray.length; i++) {
-        sum += dataArray[i];
+        const normalized = (dataArray[i] - 128) / 128;
+        sumSq += normalized * normalized;
       }
-      setTeacherLevel(Math.min(1, (sum / dataArray.length / 255) * 1.8));
+      const rms = Math.sqrt(sumSq / dataArray.length);
+      const boosted = rms > 0.002 ? Math.min(1, Math.pow(rms * 14, 0.55)) : 0;
+      setTeacherLevel(boosted);
       levelRafRef.current = requestAnimationFrame(tick);
     };
 
@@ -136,7 +157,7 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     }
   }, [isPaused, stopPlayback]);
 
-  // Propagate live pedagogical settings updates while connected
+  // Propagate live pedagogical settings (including strictness slider) while connected
   const settingsSignature = JSON.stringify({
     mode: settings.mode,
     practiceMode: settings.practiceMode,
@@ -153,16 +174,26 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
 
   useEffect(() => {
     if (lastSentSignatureRef.current === settingsSignature) return;
-    lastSentSignatureRef.current = settingsSignature;
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN && isConnected) {
-      ws.send(
+    if (!isConnected) return;
+
+    const timer = setTimeout(() => {
+      if (directRef.current) {
+        lastSentSignatureRef.current = settingsSignature;
+        directRef.current.updateSettings(settingsRef.current);
+        return;
+      }
+      const currentWs = wsRef.current;
+      if (!currentWs || currentWs.readyState !== WebSocket.OPEN) return;
+      lastSentSignatureRef.current = settingsSignature;
+      currentWs.send(
         JSON.stringify({
           type: 'update_settings',
           settings: settingsRef.current,
         })
       );
-    }
+    }, 180);
+
+    return () => clearTimeout(timer);
   }, [settingsSignature, isConnected]);
 
   const stopAudio = useCallback(() => {
@@ -170,6 +201,10 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       processorRef.current.onaudioprocess = null;
       processorRef.current.disconnect();
       processorRef.current = null;
+    }
+    if (muteGainRef.current) {
+      muteGainRef.current.disconnect();
+      muteGainRef.current = null;
     }
     if (sourceRef.current) {
       sourceRef.current.disconnect();
@@ -193,87 +228,135 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     setStudentLevel(0);
   }, [stopPlayback]);
 
-  const startAudio = useCallback(async () => {
+  const prepareAudioCapture = useCallback(async (): Promise<boolean> => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       addSystemMessage(
-        'ОШИБКА: Браузер блокирует микрофон на незащищённом HTTP-адресе. Откройте приложение по HTTPS (через Synology Reverse Proxy) или через http://localhost.'
+        'ОШИБКА: Микрофон заблокирован на незащищённом HTTP-адресе. Откройте приложение по HTTPS или через http://localhost.'
       );
       setMicActive(false);
-      return;
+      return false;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+      } catch (constraintErr) {
+        const errName = constraintErr instanceof Error ? constraintErr.name : '';
+        if (errName === 'OverconstrainedError' || errName === 'ConstraintNotSatisfiedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } else {
+          throw constraintErr;
+        }
+      }
       streamRef.current = stream;
 
-      const inputCtx = new AudioContext({ sampleRate: 16000 });
-      await inputCtx.resume();
+      const inputCtx = createAudioContext(16000);
+      if (inputCtx.state === 'suspended') {
+        await inputCtx.resume().catch(() => {});
+      }
       inputAudioCtxRef.current = inputCtx;
-
-      const source = inputCtx.createMediaStreamSource(stream);
-      const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-
-      // Keep ScriptProcessor alive without routing mic audio to speakers
-      const muteGain = inputCtx.createGain();
-      muteGain.gain.value = 0;
-
-      source.connect(processor);
-      processor.connect(muteGain);
-      muteGain.connect(inputCtx.destination);
-
-      processor.onaudioprocess = (e) => {
-        if (isPausedRef.current) {
-          setStudentLevel(0);
-          return;
-        }
-        const ws = wsRef.current;
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          setStudentLevel(0);
-          return;
-        }
-
-        const inputData = e.inputBuffer.getChannelData(0);
-        let sum = 0;
-        const pcm16 = new Int16Array(inputData.length);
-        for (let i = 0; i < inputData.length; i++) {
-          const sample = Math.max(-1, Math.min(1, inputData[i]));
-          sum += sample * sample;
-          pcm16[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-        }
-
-        const rms = Math.sqrt(sum / inputData.length);
-        setStudentLevel(Math.min(1, rms * 2.5));
-
-        ws.send(
-          JSON.stringify({
-            type: 'audio',
-            data: arrayBufferToBase64(pcm16.buffer),
-          })
-        );
-      };
-
-      sourceRef.current = source;
-      processorRef.current = processor;
-      setMicActive(true);
+      return true;
     } catch (err) {
-      console.error('Error accessing microphone:', err);
-      addSystemMessage('ОШИБКА: Нет доступа к микрофону. Разрешите использование микрофона в браузере.');
+      console.warn('Microphone access denied or unavailable:', err);
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        addSystemMessage('ОШИБКА: Микрофон не найден. Подключите микрофон и повторите попытку.');
+      } else {
+        addSystemMessage(
+          'ОШИБКА: Нет доступа к микрофону. Разрешите использование микрофона в настройках браузера или приложения.'
+        );
+      }
       setMicActive(false);
+      return false;
     }
   }, [addSystemMessage]);
+
+  const startAudioStreaming = useCallback(async () => {
+    let stream = streamRef.current;
+    let inputCtx = inputAudioCtxRef.current;
+
+    if (!stream || !inputCtx) {
+      const ready = await prepareAudioCapture();
+      if (!ready) return;
+      stream = streamRef.current;
+      inputCtx = inputAudioCtxRef.current;
+    }
+
+    if (!stream || !inputCtx) return;
+
+    if (inputCtx.state === 'suspended') {
+      await inputCtx.resume().catch(() => {});
+    }
+
+    const source = inputCtx.createMediaStreamSource(stream);
+    const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+
+    const muteGain = inputCtx.createGain();
+    muteGain.gain.value = 0;
+
+    source.connect(processor);
+    processor.connect(muteGain);
+    muteGain.connect(inputCtx.destination);
+    muteGainRef.current = muteGain;
+
+    const actualSampleRate = inputCtx.sampleRate || 16000;
+
+    processor.onaudioprocess = (e) => {
+      if (isPausedRef.current) {
+        setStudentLevel(0);
+        return;
+      }
+
+      const direct = directRef.current;
+      const ws = wsRef.current;
+      const canSendDirect = Boolean(direct);
+      const canSendWs = Boolean(ws && ws.readyState === WebSocket.OPEN);
+
+      if (!canSendDirect && !canSendWs) {
+        setStudentLevel(0);
+        return;
+      }
+
+      const rawInput = e.inputBuffer.getChannelData(0);
+      const inputData = downsampleTo16k(rawInput, actualSampleRate);
+      let sum = 0;
+      const pcm16 = new Int16Array(inputData.length);
+      for (let i = 0; i < inputData.length; i++) {
+        const sample = Math.max(-1, Math.min(1, inputData[i]));
+        sum += sample * sample;
+        pcm16[i] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+      }
+
+      const rms = Math.sqrt(sum / inputData.length);
+      const boosted = rms > 0.002 ? Math.min(1, Math.pow(rms * 16, 0.55)) : 0;
+      setStudentLevel(boosted);
+
+      const base64Audio = arrayBufferToBase64(pcm16.buffer);
+      if (direct) {
+        direct.sendAudio(base64Audio);
+      } else if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'audio', data: base64Audio }));
+      }
+    };
+
+    sourceRef.current = source;
+    processorRef.current = processor;
+    setMicActive(true);
+  }, [prepareAudioCapture]);
 
   const scheduleAudioChunk = useCallback(
     (base64Pcm: string) => {
       if (isPausedRef.current) return;
 
       if (!outputAudioCtxRef.current) {
-        const outCtx = new AudioContext({ sampleRate: 24000 });
+        const outCtx = createAudioContext(24000);
         const analyser = outCtx.createAnalyser();
         analyser.fftSize = 256;
         analyser.connect(outCtx.destination);
@@ -334,6 +417,11 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   );
 
   const disconnect = useCallback(() => {
+    if (directRef.current) {
+      const controller = directRef.current;
+      directRef.current = null;
+      controller.close();
+    }
     if (wsRef.current) {
       const ws = wsRef.current;
       wsRef.current = null;
@@ -349,59 +437,13 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     stopAudio();
   }, [stopAudio]);
 
-  const connect = useCallback(async () => {
-    disconnect();
-
-    if (!outputAudioCtxRef.current) {
-      const outCtx = new AudioContext({ sampleRate: 24000 });
-      await outCtx.resume();
-      const analyser = outCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.connect(outCtx.destination);
-      outputAudioCtxRef.current = outCtx;
-      analyserRef.current = analyser;
-    }
-
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/api/live`);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      if (wsRef.current !== ws) return;
-      lastSentSignatureRef.current = JSON.stringify({
-        mode: settingsRef.current.mode,
-        practiceMode: settingsRef.current.practiceMode,
-        enRuSources: settingsRef.current.enRuSources,
-        grade: settingsRef.current.grade,
-        schoolTopics: settingsRef.current.schoolTopics,
-        schoolGrammar: settingsRef.current.schoolGrammar,
-        levels: settingsRef.current.levels,
-        tenses: settingsRef.current.tenses,
-        topics: settingsRef.current.topics,
-        strictness: settingsRef.current.strictness,
-      });
-      ws.send(
-        JSON.stringify({
-          type: 'start',
-          settings: settingsRef.current,
-        })
-      );
-    };
-
-    ws.onmessage = (event) => {
-      if (wsRef.current !== ws) return;
-      let msg: ServerWsMessage;
-      try {
-        msg = JSON.parse(event.data as string) as ServerWsMessage;
-      } catch {
-        return;
-      }
-
+  const handleLiveEvent = useCallback(
+    (msg: ClientLiveEvent) => {
       switch (msg.type) {
         case 'connected':
           setIsConnected(true);
           addSystemMessage('СИСТЕМА: Подключение установлено. Учитель готов к работе.');
-          void startAudio();
+          void startAudioStreaming();
           break;
 
         case 'audio':
@@ -467,6 +509,80 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
           addSystemMessage('СИСТЕМА: Соединение закрыто.');
           break;
       }
+    },
+    [addSystemMessage, scheduleAudioChunk, startAudioStreaming, stopAudio, stopPlayback]
+  );
+
+  const connect = useCallback(async () => {
+    disconnect();
+
+    if (!outputAudioCtxRef.current) {
+      const outCtx = createAudioContext(24000);
+      void outCtx.resume().catch(() => {});
+      const analyser = outCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.connect(outCtx.destination);
+      outputAudioCtxRef.current = outCtx;
+      analyserRef.current = analyser;
+    }
+
+    // Request microphone immediately inside user gesture
+    const micReady = await prepareAudioCapture();
+    if (!micReady) {
+      stopAudio();
+      return;
+    }
+
+    const androidBridge = getAndroidBridge();
+    if (androidBridge) {
+      const nativeApiKey = androidBridge.getApiKey?.()?.trim();
+      if (!nativeApiKey) {
+        addSystemMessage(
+          'ОШИБКА: Приложение собрано без встроенного ключа API (секрет GEMINI_API_KEY в GitHub Actions).'
+        );
+        stopAudio();
+        return;
+      }
+
+      lastSentSignatureRef.current = settingsSignature;
+      try {
+        const { startDirectGeminiLiveSession } = await import('../lib/directGeminiLive');
+        const controller = await startDirectGeminiLiveSession(
+          nativeApiKey,
+          settingsRef.current,
+          handleLiveEvent
+        );
+        directRef.current = controller;
+      } catch {
+        setIsConnected(false);
+        stopAudio();
+      }
+      return;
+    }
+
+    const ws = new WebSocket(resolveLiveWsUrl());
+    wsRef.current = ws;
+
+    ws.onopen = () => {
+      if (wsRef.current !== ws) return;
+      lastSentSignatureRef.current = settingsSignature;
+      ws.send(
+        JSON.stringify({
+          type: 'start',
+          settings: settingsRef.current,
+        })
+      );
+    };
+
+    ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
+      let msg: ClientLiveEvent;
+      try {
+        msg = JSON.parse(event.data as string) as ClientLiveEvent;
+      } catch {
+        return;
+      }
+      handleLiveEvent(msg);
     };
 
     ws.onerror = () => {
@@ -485,7 +601,14 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       });
       stopAudio();
     };
-  }, [addSystemMessage, disconnect, scheduleAudioChunk, startAudio, stopAudio, stopPlayback]);
+  }, [
+    addSystemMessage,
+    disconnect,
+    handleLiveEvent,
+    prepareAudioCapture,
+    settingsSignature,
+    stopAudio,
+  ]);
 
   useEffect(() => {
     return () => {

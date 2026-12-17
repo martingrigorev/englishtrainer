@@ -1,22 +1,88 @@
 import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
+import { execFileSync } from 'child_process';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
+
+declare const __BAKED_GEMINI_KEY_HEX__: string;
 
 interface EmbeddedServerHandle {
   port: number;
   close: () => Promise<void>;
 }
 
+const KEY_MASK = [0x4b, 0x19, 0x73, 0x5a, 0x2f, 0x6c, 0x3d, 0x41];
+
 let mainWindow: BrowserWindow | null = null;
 let serverHandle: EmbeddedServerHandle | null = null;
 let isQuitting = false;
 
+function decodeBakedKey(hex: string): string {
+  if (!hex || hex.length % 2 !== 0) return '';
+  try {
+    const out = Buffer.alloc(hex.length / 2);
+    for (let i = 0; i < out.length; i++) {
+      const byteVal = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      if (Number.isNaN(byteVal)) return '';
+      out[i] = byteVal ^ KEY_MASK[i % KEY_MASK.length];
+    }
+    return out.toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 function getPortableExeDir(): string {
-  // Portable builds via electron-builder set PORTABLE_EXECUTABLE_DIR
   return process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+}
+
+function applyWindowsSystemProxyIfNeeded() {
+  if (
+    process.platform !== 'win32' ||
+    process.env.GEMINI_PROXY_URL ||
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy
+  ) {
+    return;
+  }
+
+  try {
+    const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
+    const enableOut = execFileSync('reg', ['query', regKey, '/v', 'ProxyEnable'], {
+      encoding: 'utf8',
+      timeout: 1500,
+    });
+    if (!/ProxyEnable\s+REG_DWORD\s+0x1\b/i.test(enableOut)) {
+      return;
+    }
+
+    const serverOut = execFileSync('reg', ['query', regKey, '/v', 'ProxyServer'], {
+      encoding: 'utf8',
+      timeout: 1500,
+    });
+    const match = serverOut.match(/ProxyServer\s+REG_SZ\s+([^\r\n]+)/i);
+    const rawProxy = match?.[1]?.trim();
+    if (!rawProxy) return;
+
+    let selected = rawProxy;
+    if (rawProxy.includes('=')) {
+      const pairs = rawProxy.split(';').map((p) => p.trim());
+      const httpsPair = pairs.find((p) => /^https=/i.test(p));
+      const httpPair = pairs.find((p) => /^http=/i.test(p));
+      selected = (httpsPair || httpPair || '').replace(/^https?=/i, '').trim();
+    }
+    if (!selected) return;
+
+    const normalized = /^https?:\/\//i.test(selected) ? selected : `http://${selected}`;
+    process.env.HTTPS_PROXY = normalized;
+    process.env.HTTP_PROXY = normalized;
+  } catch {
+    // Ignore Windows registry proxy lookup errors
+  }
 }
 
 function loadDesktopEnvironment() {
@@ -36,53 +102,16 @@ function loadDesktopEnvironment() {
     }
   }
 
-  // Create a template .env.example in userData on first run if no .env is present
-  if (app.isPackaged) {
-    const userEnvExample = path.join(userDataDir, '.env.example');
-    try {
-      if (!fs.existsSync(userEnvExample)) {
-        fs.writeFileSync(userEnvExample, 'GEMINI_API_KEY=\n', 'utf8');
-      }
-    } catch {
-      // Ignore write failures
+  if (!process.env.GEMINI_API_KEY?.trim()) {
+    const bakedHex =
+      typeof __BAKED_GEMINI_KEY_HEX__ === 'string' ? __BAKED_GEMINI_KEY_HEX__ : '';
+    const decoded = decodeBakedKey(bakedHex);
+    if (decoded) {
+      process.env.GEMINI_API_KEY = decoded;
     }
   }
-}
 
-async function applyWindowsSystemProxyIfNeeded() {
-  const hasExplicitProxy = Boolean(
-    process.env.GEMINI_PROXY_URL ||
-      process.env.HTTPS_PROXY ||
-      process.env.https_proxy ||
-      process.env.HTTP_PROXY ||
-      process.env.http_proxy
-  );
-  if (hasExplicitProxy) return;
-
-  try {
-    const proxySpec = await session.defaultSession.resolveProxy(
-      'https://generativelanguage.googleapis.com'
-    );
-    // Format from Chromium/Electron: e.g. "PROXY 127.0.0.1:7890; DIRECT" or "HTTPS proxy:443"
-    const directives = proxySpec
-      .split(';')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    for (const dir of directives) {
-      const proxyMatch = /^PROXY\s+([^\s;]+)$/i.exec(dir);
-      if (proxyMatch) {
-        process.env.GEMINI_PROXY_URL = `http://${proxyMatch[1]}`;
-        return;
-      }
-      const httpsMatch = /^HTTPS\s+([^\s;]+)$/i.exec(dir);
-      if (httpsMatch) {
-        process.env.GEMINI_PROXY_URL = `https://${httpsMatch[1]}`;
-        return;
-      }
-    }
-  } catch {
-    // Ignore proxy resolution errors and connect directly (e.g. TUN VPN)
-  }
+  applyWindowsSystemProxyIfNeeded();
 }
 
 function resolveAppIconPath(): string | undefined {
@@ -98,24 +127,12 @@ function resolveAppIconPath(): string | undefined {
 }
 
 function buildDesktopMenu() {
-  const configDir = app.isPackaged ? getPortableExeDir() : process.cwd();
-  const userDataDir = app.getPath('userData');
-
   const template: MenuItemConstructorOptions[] = [
     {
       label: 'Файл',
       submenu: [
         {
-          label: 'Открыть папку с .env (рядом с программой)',
-          click: () => void shell.openPath(configDir),
-        },
-        {
-          label: 'Открыть папку настроек пользователя',
-          click: () => void shell.openPath(userDataDir),
-        },
-        { type: 'separator' },
-        {
-          label: 'Перезагрузить окно',
+          label: 'Перезагрузить',
           accelerator: 'CmdOrCtrl+R',
           click: () => mainWindow?.reload(),
         },
@@ -150,7 +167,7 @@ function buildDesktopMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-async function startEmbeddedBackend(): Promise<EmbeddedServerHandle> {
+async function startLocalEngine(): Promise<EmbeddedServerHandle> {
   process.env.EMBEDDED_SERVER = '1';
   process.env.NODE_ENV = 'production';
 
@@ -162,7 +179,7 @@ async function startEmbeddedBackend(): Promise<EmbeddedServerHandle> {
   ];
   const serverPath = serverModuleCandidates.find((p) => fs.existsSync(p));
   if (!serverPath) {
-    throw new Error('Не найден собранный файл сервера dist-electron/server.mjs');
+    throw new Error('Не найден внутренний модуль dist-electron/server.mjs');
   }
 
   const distDir = path.join(appPath, 'dist');
@@ -203,39 +220,26 @@ function setupPermissions() {
 }
 
 async function notifyIfApiKeyMissing(win: BrowserWindow) {
-  const hasKey =
-    (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0) ||
-    (process.env.GOOGLE_API_KEY && process.env.GOOGLE_API_KEY.trim().length > 0);
-  if (hasKey) {
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0) {
     return;
   }
 
-  const exeDir = app.isPackaged ? getPortableExeDir() : process.cwd();
-  const userDataDir = app.getPath('userData');
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'info',
+  await dialog.showMessageBox(win, {
+    type: 'warning',
     title: 'Требуется GEMINI_API_KEY',
-    message: 'Не найден ключ GEMINI_API_KEY',
+    message: 'В сборке не найден GEMINI_API_KEY',
     detail:
-      `Создайте файл .env со строкой:\nGEMINI_API_KEY=ваш_ключ\n\n` +
-      `Поместите файл .env рядом с .exe (${exeDir}) или в папку пользователя (${userDataDir}), затем перезапустите приложение.`,
-    buttons: ['Открыть папку для .env', 'Закрыть'],
-    defaultId: 0,
-    cancelId: 1,
+      'Добавьте секрет GEMINI_API_KEY в GitHub Actions (Settings -> Secrets -> Actions) и пересоберите приложение, либо задайте переменную окружения GEMINI_API_KEY в системе.',
+    buttons: ['ОК'],
   });
-
-  if (response === 0) {
-    void shell.openPath(app.isPackaged ? userDataDir : exeDir);
-  }
 }
 
 async function createMainWindow() {
   loadDesktopEnvironment();
   setupPermissions();
-  await applyWindowsSystemProxyIfNeeded();
   buildDesktopMenu();
 
-  serverHandle = await startEmbeddedBackend();
+  serverHandle = await startLocalEngine();
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -243,7 +247,7 @@ async function createMainWindow() {
     minWidth: 360,
     minHeight: 620,
     title: 'English Trainer',
-    backgroundColor: '#0a0a0c',
+    backgroundColor: '#151619',
     icon: resolveAppIconPath(),
     webPreferences: {
       contextIsolation: true,

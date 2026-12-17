@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGradM" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#132a63" />
+      <stop offset="55%" stop-color="#0b183d" />
+      <stop offset="100%" stop-color="#050c21" />
+    </linearGradient>
+    <linearGradient id="letterGradM" x1="172" y1="120" x2="344" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#dbeafe" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#bgGradM)" />
+  <g transform="translate(256 256) scale(0.76) translate(-256 -256)">
+    <path
+      d="M190 128 C186.686 128 184 130.686 184 134 V378 C184 381.314 186.686 384 190 384 H330 C333.314 384 336 381.314 336 378 V365 C336 361.686 333.314 359 330 359 H211 V267 H306 C309.314 267 312 264.314 312 261 V249 C312 245.686 309.314 243 306 243 H211 V153 H326 C329.314 153 332 150.314 332 147 V134 C332 130.686 329.314 128 326 128 H190 Z"
+      fill="url(#letterGradM)"
+    />
+  </g>
+</svg>

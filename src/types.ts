@@ -11,8 +11,26 @@ export type Tense =
 export type AppMode = 'general' | 'school';
 export type PracticeMode = 'translation' | 'vocabulary' | 'en_ru_passage' | 'idioms';
 export type EnRuSource = 'Music' | 'Movies' | 'Books' | 'Philosophy' | 'History';
-export type ThemeMode = 'dark' | 'light' | 'sepia';
+export type ThemeMode =
+  | 'dark'
+  | 'light'
+  | 'monokai'
+  | 'nord'
+  | 'midnight'
+  | 'dracula'
+  | 'coffee'
+  | 'light-coffee';
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
+export type UiLanguage = 'ru' | 'en' | 'es';
+export type FontFamilyId =
+  | 'open-sans'
+  | 'inter'
+  | 'roboto'
+  | 'montserrat'
+  | 'nunito'
+  | 'lato'
+  | 'jetbrains-mono'
+  | 'playfair';
 
 export interface AppSettings {
   mode: AppMode;
@@ -30,6 +48,8 @@ export interface AppSettings {
   pitch: number;
   theme: ThemeMode;
   fontScale: FontScale;
+  fontFamily: FontFamilyId;
+  language: UiLanguage;
 }
 
 export interface ChatMessage {

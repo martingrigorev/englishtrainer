@@ -1,6 +1,6 @@
 {
   "name": "english-trainer",
-  "description": "Voice-powered English speaking trainer with Gemini Live API",
+  "description": "Voice-based English trainer with Gemini Live API",
   "author": "English Trainer",
   "private": true,
   "version": "1.0.0",
