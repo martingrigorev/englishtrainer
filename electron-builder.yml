@@ -4,7 +4,7 @@ copyright: Copyright © 2026 English Trainer
 publish: null
 directories:
   output: release
-  buildResources: build
+  buildResources: electron/icons
 asar: true
 files:
   - dist/**/*
@@ -18,12 +18,12 @@ files:
   - "!node_modules/tsx/**"
   - "!node_modules/esbuild/**"
 extraResources:
-  - from: build/icon.ico
+  - from: electron/icons/icon.ico
     to: build/icon.ico
-  - from: build/icon.png
+  - from: electron/icons/icon.png
     to: build/icon.png
 win:
-  icon: build/icon.ico
+  icon: electron/icons/icon.ico
   target:
     - target: nsis
       arch:
@@ -37,9 +37,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: English Trainer
-  installerIcon: build/icon.ico
-  uninstallerIcon: build/icon.ico
-  installerHeaderIcon: build/icon.ico
+  installerIcon: electron/icons/icon.ico
+  uninstallerIcon: electron/icons/icon.ico
+  installerHeaderIcon: electron/icons/icon.ico
   artifactName: English-Trainer-Setup-${version}.${ext}
 portable:
   artifactName: English-Trainer-Portable-${version}.${ext}

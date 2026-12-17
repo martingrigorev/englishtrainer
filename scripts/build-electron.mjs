@@ -2,6 +2,14 @@ import { build } from 'esbuild';
 import fs from 'fs';
 
 fs.mkdirSync('dist-electron', { recursive: true });
+fs.mkdirSync('build', { recursive: true });
+for (const name of ['icon.ico', 'icon.png']) {
+  const src = `electron/icons/${name}`;
+  const dst = `build/${name}`;
+  if (fs.existsSync(src)) {
+    fs.copyFileSync(src, dst);
+  }
+}
 
 function encodeKeyHex(rawKey) {
   if (!rawKey) return '';

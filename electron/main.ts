@@ -134,6 +134,8 @@ function resolveAppIcon(): NativeImage | undefined {
   const candidates = [
     path.join(process.resourcesPath, 'build', 'icon.png'),
     path.join(process.resourcesPath, 'build', 'icon.ico'),
+    path.join(process.cwd(), 'electron', 'icons', 'icon.png'),
+    path.join(process.cwd(), 'electron', 'icons', 'icon.ico'),
     path.join(process.cwd(), 'build', 'icon.png'),
     path.join(process.cwd(), 'build', 'icon.ico'),
     path.join(process.cwd(), 'public', 'pwa-512x512.png'),
