@@ -166,7 +166,13 @@ export default function App() {
     studentLevel,
     teacherLevel,
     audioInputDevices,
-    refreshAudioDevices,
+    rawMicCount,
+    windowsDevices,
+    isTestingMic,
+    testMicLevel,
+    micDiagnostic,
+    probeAndRefreshMicrophones,
+    toggleMicTest,
     connect,
     disconnect,
   } = useGeminiLive(settings, isPaused);
@@ -465,39 +471,73 @@ export default function App() {
                 ))}
               </select>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-                {t.microphone}
-              </label>
-              <select
-                value={settings.micDeviceId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setSettings({ ...settings, micDeviceId: nextId });
-                  if (isConnected) {
-                    setTimeout(() => {
-                      handleRestart();
-                    }, 50);
-                  }
-                }}
-                className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs focus:outline-none focus:border-[var(--accent-emerald)]"
-              >
-                <option value="default">{t.micAuto}</option>
-                {audioInputDevices.map((dev) => (
-                  <option key={dev.deviceId} value={dev.deviceId}>
-                    {dev.label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => void refreshAudioDevices()}
-                title={t.refreshMics}
-                aria-label={t.refreshMics}
-                className="p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] shrink-0"
-              >
-                <RotateCcw size={12} />
-              </button>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                  {t.microphone}
+                </label>
+                <select
+                  value={settings.micDeviceId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSettings({ ...settings, micDeviceId: nextId });
+                    if (isConnected) {
+                      setTimeout(() => {
+                        handleRestart();
+                      }, 50);
+                    }
+                  }}
+                  className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs focus:outline-none focus:border-[var(--accent-emerald)]"
+                >
+                  <option value="default">{t.micAuto}</option>
+                  {audioInputDevices.map((dev) => (
+                    <option key={dev.deviceId} value={dev.deviceId}>
+                      {dev.label}
+                    </option>
+                  ))}
+                  {audioInputDevices.length === 0 && rawMicCount === 0 && windowsDevices.length > 0 && (
+                    <option value="" disabled>
+                      Windows: {windowsDevices[0]}
+                    </option>
+                  )}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void probeAndRefreshMicrophones()}
+                  title={t.findMics}
+                  aria-label={t.findMics}
+                  className="px-2 py-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] text-[10px] font-bold shrink-0"
+                >
+                  <RotateCcw size={11} />
+                </button>
+                {!isConnected && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleMicTest()}
+                    className={cn(
+                      'px-2 py-1 rounded border text-[10px] font-bold uppercase tracking-wider shrink-0 transition-colors',
+                      isTestingMic
+                        ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                        : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    )}
+                  >
+                    {isTestingMic ? t.stopTestMic : t.testMic}
+                  </button>
+                )}
+              </div>
+              {isTestingMic && (
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg-control)] overflow-hidden border border-[var(--border-subtle)]">
+                  <div
+                    className="h-full bg-[var(--accent-emerald)] transition-[width] duration-75"
+                    style={{ width: `${Math.min(100, testMicLevel * 100)}%` }}
+                  />
+                </div>
+              )}
+              {micDiagnostic && (
+                <p className="text-[10px] leading-snug text-[var(--error-text)]">
+                  {micDiagnostic}
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
@@ -940,13 +980,68 @@ export default function App() {
                   {t.readyTitle}
                 </p>
                 {!isConnected && (
-                  <button
-                    type="button"
-                    onClick={handleStart}
-                    className="px-6 py-2.5 bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald)] text-[var(--accent-emerald)] rounded-lg hover:opacity-90 transition-all text-xs uppercase tracking-widest font-bold"
-                  >
-                    {t.startSession}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleStart}
+                      className="px-6 py-2.5 bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald)] text-[var(--accent-emerald)] rounded-lg hover:opacity-90 transition-all text-xs uppercase tracking-widest font-bold"
+                    >
+                      {t.startSession}
+                    </button>
+
+                    {/* Quick Microphone Selector & Live Tester */}
+                    <div className="w-full max-w-md pt-2 space-y-2">
+                      <div className="flex items-center gap-1.5 bg-[var(--bg-panel)] border border-[var(--border-subtle)] rounded-lg px-2.5 py-2">
+                        <Mic size={14} className="text-[var(--accent-emerald)] shrink-0" />
+                        <select
+                          value={settings.micDeviceId}
+                          onChange={(e) => setSettings({ ...settings, micDeviceId: e.target.value })}
+                          aria-label={t.microphone}
+                          className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
+                        >
+                          <option value="default">{t.micAuto}</option>
+                          {audioInputDevices.map((dev) => (
+                            <option key={dev.deviceId} value={dev.deviceId}>
+                              {dev.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void probeAndRefreshMicrophones()}
+                          title={t.findMics}
+                          className="px-2.5 py-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] text-[11px] font-bold shrink-0"
+                        >
+                          {t.findMics}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void toggleMicTest()}
+                          className={cn(
+                            'px-2.5 py-1 rounded border text-[11px] font-bold shrink-0 transition-colors',
+                            isTestingMic
+                              ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
+                              : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)]'
+                          )}
+                        >
+                          {isTestingMic ? t.stopTestMic : t.testMic}
+                        </button>
+                      </div>
+                      {isTestingMic && (
+                        <div className="h-1.5 w-full rounded-full bg-[var(--bg-control)] overflow-hidden border border-[var(--border-subtle)]">
+                          <div
+                            className="h-full bg-[var(--accent-emerald)] transition-[width] duration-75"
+                            style={{ width: `${Math.min(100, testMicLevel * 100)}%` }}
+                          />
+                        </div>
+                      )}
+                      {micDiagnostic && (
+                        <p className="text-[11px] text-[var(--error-text)] leading-snug">
+                          {micDiagnostic}
+                        </p>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             )}

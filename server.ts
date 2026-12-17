@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
@@ -237,6 +238,38 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
       apiKeyConfigured: Boolean(getGeminiApiKey()),
       model: GEMINI_LIVE_MODEL,
     });
+  });
+
+  app.get('/api/system-mics', (_req, res) => {
+    if (process.platform !== 'win32' || process.env.EMBEDDED_SERVER !== '1') {
+      res.json({ ok: true, windowsDevices: [] });
+      return;
+    }
+
+    const psScript =
+      "$devs = Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FriendlyName; if ($devs) { $devs | ConvertTo-Json -Compress } else { '[]' }";
+
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+      { timeout: 3000, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout.trim()) {
+          res.json({ ok: true, windowsDevices: [] });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout.trim()) as string | string[];
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          res.json({
+            ok: true,
+            windowsDevices: list.filter((x): x is string => typeof x === 'string' && x.trim().length > 0),
+          });
+        } catch {
+          res.json({ ok: true, windowsDevices: [] });
+        }
+      }
+    );
   });
 
   server.on('upgrade', (request, socket, head) => {

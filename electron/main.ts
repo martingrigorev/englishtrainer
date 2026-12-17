@@ -26,8 +26,9 @@ const KEY_MASK = [0x4b, 0x19, 0x73, 0x5a, 0x2f, 0x6c, 0x3d, 0x41];
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.englishtrainer.desktop');
-  // Prevent Windows AudioServiceSandbox lockdown from hiding WASAPI microphones
-  app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
+  // Prevent Windows AudioService child process & sandbox lockdown from hiding WASAPI microphones
+  app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess,AudioServiceSandbox');
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 }
 
 let mainWindow: BrowserWindow | null = null;

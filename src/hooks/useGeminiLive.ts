@@ -72,6 +72,11 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   const [studentLevel, setStudentLevel] = useState(0);
   const [teacherLevel, setTeacherLevel] = useState(0);
   const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
+  const [rawMicCount, setRawMicCount] = useState(0);
+  const [windowsDevices, setWindowsDevices] = useState<string[]>([]);
+  const [isTestingMic, setIsTestingMic] = useState(false);
+  const [testMicLevel, setTestMicLevel] = useState(0);
+  const [micDiagnostic, setMicDiagnostic] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const directRef = useRef<DirectLiveController | null>(null);
@@ -82,6 +87,10 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const muteGainRef = useRef<GainNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const testStreamRef = useRef<MediaStream | null>(null);
+  const testCtxRef = useRef<AudioContext | null>(null);
+  const testRafRef = useRef<number | null>(null);
 
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextStartTimeRef = useRef(0);
@@ -237,22 +246,59 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     setStudentLevel(0);
   }, [stopPlayback]);
 
+  const stopMicTest = useCallback(() => {
+    if (testRafRef.current !== null) {
+      cancelAnimationFrame(testRafRef.current);
+      testRafRef.current = null;
+    }
+    if (testStreamRef.current) {
+      testStreamRef.current.getTracks().forEach((t) => t.stop());
+      testStreamRef.current = null;
+    }
+    if (testCtxRef.current) {
+      void testCtxRef.current.close().catch(() => {});
+      testCtxRef.current = null;
+    }
+    setIsTestingMic(false);
+    setTestMicLevel(0);
+  }, []);
+
+  const fetchWindowsAudioEndpoints = useCallback(async (): Promise<string[]> => {
+    try {
+      const resp = await fetch('/api/system-mics');
+      if (!resp.ok) return [];
+      const data = (await resp.json()) as { windowsDevices?: string[] };
+      const list = Array.isArray(data.windowsDevices) ? data.windowsDevices : [];
+      setWindowsDevices(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, []);
+
   const refreshAudioDevices = useCallback(async (): Promise<AudioInputDevice[]> => {
     if (!navigator.mediaDevices?.enumerateDevices) return [];
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices
-        .filter((d) => d.kind === 'audioinput' && Boolean(d.deviceId))
+      const rawInputs = devices.filter((d) => d.kind === 'audioinput');
+      setRawMicCount(rawInputs.length);
+
+      const inputs = rawInputs
+        .filter((d) => Boolean(d.deviceId))
         .map((d, index) => ({
           deviceId: d.deviceId,
           label: d.label.trim() || `Микрофон ${index + 1}`,
         }));
       setAudioInputDevices(inputs);
+
+      if (rawInputs.length === 0) {
+        void fetchWindowsAudioEndpoints();
+      }
       return inputs;
     } catch {
       return [];
     }
-  }, []);
+  }, [fetchWindowsAudioEndpoints]);
 
   useEffect(() => {
     void refreshAudioDevices();
@@ -267,38 +313,34 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     };
   }, [refreshAudioDevices]);
 
-  const prepareAudioCapture = useCallback(async (): Promise<boolean> => {
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      addSystemMessage(
-        'ОШИБКА: Микрофон заблокирован на незащищённом HTTP-адресе. Откройте приложение по HTTPS или через http://localhost.'
-      );
-      setMicActive(false);
-      return false;
-    }
+  const acquireMicStream = useCallback(
+    async (preferredId?: string): Promise<MediaStream> => {
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error('InsecureContextError');
+      }
 
-    const selectedId = settingsRef.current.micDeviceId;
-    const attempts: MediaStreamConstraints[] = [];
-    if (selectedId && selectedId !== 'default') {
+      const targetId = preferredId ?? settingsRef.current.micDeviceId;
+      const attempts: MediaStreamConstraints[] = [];
+      if (targetId && targetId !== 'default') {
+        attempts.push({
+          audio: {
+            deviceId: { exact: targetId },
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        attempts.push({ audio: { deviceId: { exact: targetId } } });
+      }
       attempts.push({
         audio: {
-          deviceId: { exact: selectedId },
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
         },
       });
-      attempts.push({ audio: { deviceId: { exact: selectedId } } });
-    }
-    attempts.push({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
-    attempts.push({ audio: true });
+      attempts.push({ audio: true });
 
-    const acquireWithFallback = async (): Promise<MediaStream> => {
       let lastErr: unknown = null;
       for (const constraints of attempts) {
         try {
@@ -316,7 +358,6 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
         }
       }
 
-      // Final fallback: enumerate all concrete audioinput devices on Windows/desktop and try each
       if (navigator.mediaDevices.enumerateDevices) {
         const enumerated = await navigator.mediaDevices.enumerateDevices();
         const concreteIds = enumerated
@@ -338,10 +379,103 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       }
 
       throw lastErr ?? new Error('NotFoundError');
-    };
+    },
+    []
+  );
+
+  const formatMicFailureMessage = useCallback(
+    async (err: unknown): Promise<string> => {
+      const name = err instanceof Error ? err.name : 'Error';
+      const detail = err instanceof Error && err.message ? err.message : '';
+      if (detail === 'InsecureContextError') {
+        return 'ОШИБКА: Микрофон заблокирован на незащищённом HTTP-адресе. Откройте приложение по HTTPS или через http://localhost.';
+      }
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        const winList = await fetchWindowsAudioEndpoints();
+        if (winList.length > 0) {
+          return `ОШИБКА: Микрофон не найден движком браузера (${name}), хотя в Windows обнаружены аудиоустройства: ${winList.slice(0, 4).join(', ')}. Проверьте «Параметры Windows → Конфиденциальность → Микрофон» и включите доступ для классических приложений.`;
+        }
+        return 'ОШИБКА: Микрофон не найден. Проверьте подключение микрофона, выберите устройство в селекторе или проверьте параметры конфиденциальности Windows.';
+      }
+      if (name === 'NotReadableError' || name === 'TrackStartError') {
+        return 'ОШИБКА: Микрофон занят другим приложением или недоступен драйверу Windows.';
+      }
+      return `ОШИБКА: Нет доступа к микрофону (${name}${detail ? `: ${detail}` : ''}). Разрешите использование микрофона в настройках системы или приложения.`;
+    },
+    [fetchWindowsAudioEndpoints]
+  );
+
+  const probeAndRefreshMicrophones = useCallback(async (): Promise<AudioInputDevice[]> => {
+    setMicDiagnostic(null);
+    stopMicTest();
+    try {
+      const stream = await acquireMicStream();
+      stream.getTracks().forEach((t) => t.stop());
+      const inputs = await refreshAudioDevices();
+      if (inputs.length === 0) {
+        const msg = await formatMicFailureMessage(new Error('NotFoundError'));
+        setMicDiagnostic(msg);
+      }
+      return inputs;
+    } catch (err) {
+      const msg = await formatMicFailureMessage(err);
+      setMicDiagnostic(msg);
+      await refreshAudioDevices();
+      return [];
+    }
+  }, [acquireMicStream, formatMicFailureMessage, refreshAudioDevices, stopMicTest]);
+
+  const toggleMicTest = useCallback(async () => {
+    if (isTestingMic) {
+      stopMicTest();
+      return;
+    }
+    setMicDiagnostic(null);
+    try {
+      const stream = await acquireMicStream();
+      testStreamRef.current = stream;
+      void refreshAudioDevices();
+
+      const ctx = createAudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+      testCtxRef.current = ctx;
+
+      const src = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+
+      setIsTestingMic(true);
+      const data = new Uint8Array(analyser.fftSize);
+      const tick = () => {
+        if (!testStreamRef.current) return;
+        analyser.getByteTimeDomainData(data);
+        let sumSq = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / data.length);
+        const boosted = rms > 0.002 ? Math.min(1, Math.pow(rms * 16, 0.55)) : 0;
+        setTestMicLevel(boosted);
+        testRafRef.current = requestAnimationFrame(tick);
+      };
+      testRafRef.current = requestAnimationFrame(tick);
+    } catch (err) {
+      stopMicTest();
+      const msg = await formatMicFailureMessage(err);
+      setMicDiagnostic(msg);
+    }
+  }, [acquireMicStream, formatMicFailureMessage, isTestingMic, refreshAudioDevices, stopMicTest]);
+
+  const prepareAudioCapture = useCallback(async (): Promise<boolean> => {
+    stopMicTest();
+    setMicDiagnostic(null);
 
     try {
-      const stream = await acquireWithFallback();
+      const stream = await acquireMicStream();
       streamRef.current = stream;
 
       // Refresh labeled device list right after permission is granted
@@ -356,24 +490,13 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       return true;
     } catch (err) {
       console.warn('Microphone access denied or unavailable:', err);
-      const name = err instanceof Error ? err.name : '';
-      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        addSystemMessage(
-          'ОШИБКА: Микрофон не найден. Проверьте подключение микрофона, выберите устройство в меню слева или проверьте параметры конфиденциальности Windows.'
-        );
-      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
-        addSystemMessage(
-          'ОШИБКА: Микрофон занят другим приложением или недоступен драйверу Windows.'
-        );
-      } else {
-        addSystemMessage(
-          'ОШИБКА: Нет доступа к микрофону. Разрешите использование микрофона в настройках системы или приложения.'
-        );
-      }
+      const msg = await formatMicFailureMessage(err);
+      setMicDiagnostic(msg);
+      addSystemMessage(msg);
       setMicActive(false);
       return false;
     }
-  }, [addSystemMessage, refreshAudioDevices]);
+  }, [acquireMicStream, addSystemMessage, formatMicFailureMessage, refreshAudioDevices, stopMicTest]);
 
   const startAudioStreaming = useCallback(async () => {
     let stream = streamRef.current;
@@ -709,9 +832,10 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
 
   useEffect(() => {
     return () => {
+      stopMicTest();
       disconnect();
     };
-  }, [disconnect]);
+  }, [disconnect, stopMicTest]);
 
   return {
     isConnected,
@@ -721,7 +845,14 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     studentLevel,
     teacherLevel,
     audioInputDevices,
+    rawMicCount,
+    windowsDevices,
+    isTestingMic,
+    testMicLevel,
+    micDiagnostic,
     refreshAudioDevices,
+    probeAndRefreshMicrophones,
+    toggleMicTest,
     connect,
     disconnect,
   };

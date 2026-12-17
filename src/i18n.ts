@@ -40,6 +40,10 @@ export interface UiTranslations {
   microphone: string;
   micAuto: string;
   refreshMics: string;
+  findMics: string;
+  testMic: string;
+  stopTestMic: string;
+  micNotFoundHint: string;
 }
 
 const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
@@ -98,6 +102,10 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
     microphone: 'Микрофон',
     micAuto: 'Авто (по умолчанию)',
     refreshMics: 'Обновить список микрофонов',
+    findMics: 'Найти микрофоны',
+    testMic: 'Тест',
+    stopTestMic: 'Стоп',
+    micNotFoundHint: 'Микрофон не выбран или ещё не разрешён',
   },
   en: {
     openSettings: 'Open settings',
@@ -154,6 +162,10 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
     microphone: 'Microphone',
     micAuto: 'Auto (System default)',
     refreshMics: 'Refresh microphone list',
+    findMics: 'Find mics',
+    testMic: 'Test',
+    stopTestMic: 'Stop',
+    micNotFoundHint: 'No microphone selected or permission needed',
   },
   es: {
     openSettings: 'Abrir ajustes',
@@ -210,6 +222,10 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
     microphone: 'Micrófono',
     micAuto: 'Auto (sistema)',
     refreshMics: 'Actualizar lista de micrófonos',
+    findMics: 'Buscar micrófonos',
+    testMic: 'Probar',
+    stopTestMic: 'Parar',
+    micNotFoundHint: 'Micrófono no detectado o requiere permiso',
   },
 };
 
