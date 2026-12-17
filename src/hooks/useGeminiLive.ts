@@ -49,12 +49,20 @@ function getAndroidBridge(): { getApiKey?: () => string } | undefined {
   return (window as { AndroidTrainer?: { getApiKey?: () => string } }).AndroidTrainer;
 }
 
-function createAudioContext(preferredRate: number): AudioContext {
-  try {
-    return new AudioContext({ sampleRate: preferredRate });
-  } catch {
-    return new AudioContext();
+function createAudioContext(preferredRate?: number): AudioContext {
+  if (typeof preferredRate === 'number' && preferredRate > 0) {
+    try {
+      return new AudioContext({ sampleRate: preferredRate });
+    } catch {
+      return new AudioContext();
+    }
   }
+  return new AudioContext();
+}
+
+export interface AudioInputDevice {
+  deviceId: string;
+  label: string;
 }
 
 export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
@@ -63,6 +71,7 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
   const [micActive, setMicActive] = useState(false);
   const [studentLevel, setStudentLevel] = useState(0);
   const [teacherLevel, setTeacherLevel] = useState(0);
+  const [audioInputDevices, setAudioInputDevices] = useState<AudioInputDevice[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const directRef = useRef<DirectLiveController | null>(null);
@@ -228,6 +237,36 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     setStudentLevel(0);
   }, [stopPlayback]);
 
+  const refreshAudioDevices = useCallback(async (): Promise<AudioInputDevice[]> => {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices
+        .filter((d) => d.kind === 'audioinput' && Boolean(d.deviceId))
+        .map((d, index) => ({
+          deviceId: d.deviceId,
+          label: d.label.trim() || `Микрофон ${index + 1}`,
+        }));
+      setAudioInputDevices(inputs);
+      return inputs;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAudioDevices();
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener) return;
+    const onChange = () => {
+      void refreshAudioDevices();
+    };
+    mediaDevices.addEventListener('devicechange', onChange);
+    return () => {
+      mediaDevices.removeEventListener('devicechange', onChange);
+    };
+  }, [refreshAudioDevices]);
+
   const prepareAudioCapture = useCallback(async (): Promise<boolean> => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       addSystemMessage(
@@ -237,27 +276,79 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       return false;
     }
 
-    try {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-      } catch (constraintErr) {
-        const errName = constraintErr instanceof Error ? constraintErr.name : '';
-        if (errName === 'OverconstrainedError' || errName === 'ConstraintNotSatisfiedError') {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } else {
-          throw constraintErr;
+    const selectedId = settingsRef.current.micDeviceId;
+    const attempts: MediaStreamConstraints[] = [];
+    if (selectedId && selectedId !== 'default') {
+      attempts.push({
+        audio: {
+          deviceId: { exact: selectedId },
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      attempts.push({ audio: { deviceId: { exact: selectedId } } });
+    }
+    attempts.push({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    attempts.push({ audio: true });
+
+    const acquireWithFallback = async (): Promise<MediaStream> => {
+      let lastErr: unknown = null;
+      for (const constraints of attempts) {
+        try {
+          const s = await navigator.mediaDevices.getUserMedia(constraints);
+          if (s.getAudioTracks().length > 0) {
+            return s;
+          }
+          s.getTracks().forEach((t) => t.stop());
+        } catch (err) {
+          lastErr = err;
+          const errName = err instanceof Error ? err.name : '';
+          if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+            throw err;
+          }
         }
       }
+
+      // Final fallback: enumerate all concrete audioinput devices on Windows/desktop and try each
+      if (navigator.mediaDevices.enumerateDevices) {
+        const enumerated = await navigator.mediaDevices.enumerateDevices();
+        const concreteIds = enumerated
+          .filter((d) => d.kind === 'audioinput' && d.deviceId)
+          .map((d) => d.deviceId);
+        for (const devId of concreteIds) {
+          try {
+            const s = await navigator.mediaDevices.getUserMedia({
+              audio: { deviceId: { exact: devId } },
+            });
+            if (s.getAudioTracks().length > 0) {
+              return s;
+            }
+            s.getTracks().forEach((t) => t.stop());
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+      }
+
+      throw lastErr ?? new Error('NotFoundError');
+    };
+
+    try {
+      const stream = await acquireWithFallback();
       streamRef.current = stream;
 
-      const inputCtx = createAudioContext(16000);
+      // Refresh labeled device list right after permission is granted
+      void refreshAudioDevices();
+
+      // Use native OS sample rate on Windows/desktop WASAPI and downsample cleanly in JS
+      const inputCtx = createAudioContext();
       if (inputCtx.state === 'suspended') {
         await inputCtx.resume().catch(() => {});
       }
@@ -267,16 +358,22 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
       console.warn('Microphone access denied or unavailable:', err);
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        addSystemMessage('ОШИБКА: Микрофон не найден. Подключите микрофон и повторите попытку.');
+        addSystemMessage(
+          'ОШИБКА: Микрофон не найден. Проверьте подключение микрофона, выберите устройство в меню слева или проверьте параметры конфиденциальности Windows.'
+        );
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        addSystemMessage(
+          'ОШИБКА: Микрофон занят другим приложением или недоступен драйверу Windows.'
+        );
       } else {
         addSystemMessage(
-          'ОШИБКА: Нет доступа к микрофону. Разрешите использование микрофона в настройках браузера или приложения.'
+          'ОШИБКА: Нет доступа к микрофону. Разрешите использование микрофона в настройках системы или приложения.'
         );
       }
       setMicActive(false);
       return false;
     }
-  }, [addSystemMessage]);
+  }, [addSystemMessage, refreshAudioDevices]);
 
   const startAudioStreaming = useCallback(async () => {
     let stream = streamRef.current;
@@ -623,6 +720,8 @@ export function useGeminiLive(settings: AppSettings, isPaused: boolean) {
     isRecording: isConnected && micActive && !isPaused,
     studentLevel,
     teacherLevel,
+    audioInputDevices,
+    refreshAudioDevices,
     connect,
     disconnect,
   };

@@ -1,5 +1,14 @@
-import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron';
-import type { MenuItemConstructorOptions } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  session,
+  shell,
+  systemPreferences,
+} from 'electron';
+import type { MenuItemConstructorOptions, NativeImage } from 'electron';
 import { execFileSync } from 'child_process';
 import dotenv from 'dotenv';
 import fs from 'fs';
@@ -14,6 +23,12 @@ interface EmbeddedServerHandle {
 }
 
 const KEY_MASK = [0x4b, 0x19, 0x73, 0x5a, 0x2f, 0x6c, 0x3d, 0x41];
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.englishtrainer.desktop');
+  // Prevent Windows AudioServiceSandbox lockdown from hiding WASAPI microphones
+  app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
+}
 
 let mainWindow: BrowserWindow | null = null;
 let serverHandle: EmbeddedServerHandle | null = null;
@@ -114,16 +129,28 @@ function loadDesktopEnvironment() {
   applyWindowsSystemProxyIfNeeded();
 }
 
-function resolveAppIconPath(): string | undefined {
+function resolveAppIcon(): NativeImage | undefined {
   const appPath = app.getAppPath();
   const candidates = [
-    path.join(appPath, 'build', 'icon.ico'),
-    path.join(appPath, 'build', 'icon.png'),
-    path.join(appPath, 'dist', 'pwa-512x512.png'),
+    path.join(process.resourcesPath, 'build', 'icon.png'),
+    path.join(process.resourcesPath, 'build', 'icon.ico'),
+    path.join(process.cwd(), 'build', 'icon.png'),
     path.join(process.cwd(), 'build', 'icon.ico'),
     path.join(process.cwd(), 'public', 'pwa-512x512.png'),
+    path.join(appPath, 'dist', 'pwa-512x512.png'),
   ];
-  return candidates.find((p) => fs.existsSync(p));
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    try {
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) {
+        return img;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return undefined;
 }
 
 function buildDesktopMenu() {
@@ -202,11 +229,111 @@ async function startLocalEngine(): Promise<EmbeddedServerHandle> {
   });
 }
 
+function getMicPermissionFile(): string {
+  return path.join(app.getPath('userData'), 'mic-permission.json');
+}
+
+function hasSavedMicPermission(): boolean {
+  try {
+    const raw = fs.readFileSync(getMicPermissionFile(), 'utf8');
+    const parsed = JSON.parse(raw) as { granted?: boolean };
+    return parsed.granted === true;
+  } catch {
+    return false;
+  }
+}
+
+function saveMicPermissionGranted() {
+  try {
+    fs.writeFileSync(getMicPermissionFile(), JSON.stringify({ granted: true }), 'utf8');
+  } catch {
+    // ignore permission persistence error
+  }
+}
+
+async function checkWindowsMicrophonePrivacy(): Promise<boolean> {
+  if (process.platform !== 'win32') return true;
+  try {
+    const status = systemPreferences.getMediaAccessStatus('microphone');
+    if (status !== 'denied') return true;
+
+    const targetWin = mainWindow;
+    const result = targetWin
+      ? await dialog.showMessageBox(targetWin, {
+          type: 'warning',
+          title: 'Микрофон заблокирован в Windows',
+          message: 'Windows запрещает доступ к микрофону для классических приложений',
+          detail:
+            'Включите «Разрешить классическим приложениям доступ к микрофону» в параметрах конфиденциальности Windows.',
+          buttons: ['Открыть параметры Windows', 'Отмена'],
+          defaultId: 0,
+          cancelId: 1,
+        })
+      : await dialog.showMessageBox({
+          type: 'warning',
+          title: 'Микрофон заблокирован в Windows',
+          message: 'Windows запрещает доступ к микрофону для классических приложений',
+          detail:
+            'Включите «Разрешить классическим приложениям доступ к микрофону» в параметрах конфиденциальности Windows.',
+          buttons: ['Открыть параметры Windows', 'Отмена'],
+          defaultId: 0,
+          cancelId: 1,
+        });
+
+    if (result.response === 0) {
+      void shell.openExternal('ms-settings:privacy-microphone');
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+let pendingMicPrompt: Promise<boolean> | null = null;
+
+function requestDesktopMicAccess(): Promise<boolean> {
+  if (pendingMicPrompt) return pendingMicPrompt;
+
+  pendingMicPrompt = (async () => {
+    const osAllowed = await checkWindowsMicrophonePrivacy();
+    if (!osAllowed) return false;
+
+    if (hasSavedMicPermission()) {
+      return true;
+    }
+
+    const opts = {
+      type: 'question' as const,
+      title: 'Доступ к микрофону',
+      message: 'Разрешить English Trainer доступ к микрофону?',
+      detail: 'Микрофон используется только во время голосовой тренировки с преподавателем.',
+      buttons: ['Разрешить', 'Запретить'],
+      defaultId: 0,
+      cancelId: 1,
+    };
+
+    const result = mainWindow
+      ? await dialog.showMessageBox(mainWindow, opts)
+      : await dialog.showMessageBox(opts);
+
+    if (result.response === 0) {
+      saveMicPermissionGranted();
+      return true;
+    }
+    return false;
+  })().finally(() => {
+    pendingMicPrompt = null;
+  });
+
+  return pendingMicPrompt;
+}
+
 function setupPermissions() {
   const allowedPermissions = new Set([
     'media',
     'audioCapture',
     'microphone',
+    'speaker-selection',
     'clipboard-read',
   ]);
 
@@ -214,8 +341,20 @@ function setupPermissions() {
     return allowedPermissions.has(permission);
   });
 
+  session.defaultSession.setDevicePermissionHandler(() => true);
+
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    callback(allowedPermissions.has(permission));
+    if (!allowedPermissions.has(permission)) {
+      callback(false);
+      return;
+    }
+    if (permission === 'clipboard-read' || permission === 'speaker-selection') {
+      callback(true);
+      return;
+    }
+    void requestDesktopMicAccess()
+      .then((allowed) => callback(allowed))
+      .catch(() => callback(true));
   });
 }
 
@@ -240,6 +379,7 @@ async function createMainWindow() {
   buildDesktopMenu();
 
   serverHandle = await startLocalEngine();
+  const appIcon = resolveAppIcon();
 
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -248,13 +388,17 @@ async function createMainWindow() {
     minHeight: 620,
     title: 'English Trainer',
     backgroundColor: '#151619',
-    icon: resolveAppIconPath(),
+    icon: appIcon,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
     },
   });
+
+  if (appIcon) {
+    mainWindow.setIcon(appIcon);
+  }
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
@@ -262,7 +406,8 @@ async function createMainWindow() {
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${serverHandle.port}`);
-  void notifyIfApiKeyMissing(mainWindow);
+  await notifyIfApiKeyMissing(mainWindow);
+  void requestDesktopMicAccess();
 
   mainWindow.on('closed', () => {
     mainWindow = null;

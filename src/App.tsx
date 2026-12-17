@@ -143,6 +143,10 @@ export default function App() {
           language: UI_LANGUAGES.some((l) => l.id === parsed.language)
             ? (parsed.language as UiLanguage)
             : DEFAULT_SETTINGS.language,
+          micDeviceId:
+            typeof parsed.micDeviceId === 'string' && parsed.micDeviceId.trim().length > 0
+              ? parsed.micDeviceId
+              : DEFAULT_SETTINGS.micDeviceId,
         };
       }
     } catch {
@@ -161,6 +165,8 @@ export default function App() {
     isRecording,
     studentLevel,
     teacherLevel,
+    audioInputDevices,
+    refreshAudioDevices,
     connect,
     disconnect,
   } = useGeminiLive(settings, isPaused);
@@ -458,6 +464,40 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
+                {t.microphone}
+              </label>
+              <select
+                value={settings.micDeviceId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSettings({ ...settings, micDeviceId: nextId });
+                  if (isConnected) {
+                    setTimeout(() => {
+                      handleRestart();
+                    }, 50);
+                  }
+                }}
+                className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs focus:outline-none focus:border-[var(--accent-emerald)]"
+              >
+                <option value="default">{t.micAuto}</option>
+                {audioInputDevices.map((dev) => (
+                  <option key={dev.deviceId} value={dev.deviceId}>
+                    {dev.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void refreshAudioDevices()}
+                title={t.refreshMics}
+                aria-label={t.refreshMics}
+                className="p-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] shrink-0"
+              >
+                <RotateCcw size={12} />
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">

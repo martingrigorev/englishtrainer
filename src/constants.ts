@@ -131,4 +131,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontScale: 'md',
   fontFamily: 'open-sans',
   language: 'ru',
+  micDeviceId: 'default',
 };

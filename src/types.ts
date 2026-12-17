@@ -50,6 +50,7 @@ export interface AppSettings {
   fontScale: FontScale;
   fontFamily: FontFamilyId;
   language: UiLanguage;
+  micDeviceId: string;
 }
 
 export interface ChatMessage {

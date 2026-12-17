@@ -37,6 +37,9 @@ export interface UiTranslations {
   languageTitle: (name: string) => string;
   strictnessLevels: Record<number, string>;
   themes: Record<ThemeMode, string>;
+  microphone: string;
+  micAuto: string;
+  refreshMics: string;
 }
 
 const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
@@ -92,6 +95,9 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
       coffee: 'Кофейная',
       'light-coffee': 'Светло-кофейная',
     },
+    microphone: 'Микрофон',
+    micAuto: 'Авто (по умолчанию)',
+    refreshMics: 'Обновить список микрофонов',
   },
   en: {
     openSettings: 'Open settings',
@@ -145,6 +151,9 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
       coffee: 'Coffee',
       'light-coffee': 'Light Coffee',
     },
+    microphone: 'Microphone',
+    micAuto: 'Auto (System default)',
+    refreshMics: 'Refresh microphone list',
   },
   es: {
     openSettings: 'Abrir ajustes',
@@ -198,6 +207,9 @@ const TRANSLATIONS: Record<UiLanguage, UiTranslations> = {
       coffee: 'Café',
       'light-coffee': 'Café claro',
     },
+    microphone: 'Micrófono',
+    micAuto: 'Auto (sistema)',
+    refreshMics: 'Actualizar lista de micrófonos',
   },
 };
 
