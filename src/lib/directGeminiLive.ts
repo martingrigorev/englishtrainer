@@ -1,14 +1,14 @@
-import { GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
+import { EndSensitivity, GoogleGenAI, Modality, type LiveServerMessage } from '@google/genai';
 import {
   HIGHLIGHT_MISTAKE_TOOL,
   appendTranscriptChunk,
-  applyHighlights,
   buildSettingsUpdateFallbackText,
   buildStartTaskText,
   buildSystemInstruction,
-  extractInlineCorrections,
+  buildTurnAnnotations,
   formatGeminiLiveError,
   validateSettings,
+  type CorrectionItem,
 } from '../trainerPrompt';
 import type { AppSettings } from '../types';
 
@@ -59,7 +59,7 @@ export async function startDirectGeminiLiveSession(
   let activeStudentTurn: { id: string; text: string } | null = null;
   let lastCompletedStudentTurn: { id: string; text: string } | null = null;
   let activeTeacherTurn: { id: string; text: string; gotTranscription: boolean } | null = null;
-  let pendingCorrections: Array<{ wrong: string; correct: string }> = [];
+  let pendingCorrections: CorrectionItem[] = [];
   let setupErrorSent = false;
 
   const finalizeStudentTurn = () => {
@@ -79,52 +79,18 @@ export async function startDirectGeminiLiveSession(
   const applyTurnAnnotations = (
     studentTurn: { id: string; text: string },
     teacherTurn: { id: string; text: string },
-    toolCorrections: Array<{ wrong: string; correct: string }>
+    toolCorrections: CorrectionItem[]
   ) => {
     if (isClosing) return;
 
-    const corrections =
-      toolCorrections.length > 0 ? toolCorrections : extractInlineCorrections(teacherTurn.text);
-
-    if (corrections.length === 0) {
-      onEvent({
-        type: 'annotate_turn',
-        studentTurnId: studentTurn.id,
-        teacherTurnId: teacherTurn.id,
-        isCorrect: true,
-      });
-      return;
-    }
-
-    const studentAnnotated = applyHighlights(
-      studentTurn.text,
-      corrections.map((c) => ({ phrase: c.wrong, tag: 'ERROR' as const }))
-    );
-
-    let teacherAnnotated = applyHighlights(
-      teacherTurn.text,
-      corrections.flatMap((c) => [
-        { phrase: c.wrong, tag: 'ERROR' as const },
-        { phrase: c.correct, tag: 'CORRECT' as const },
-      ])
-    );
-
-    const missingHighlight =
-      !teacherAnnotated.includes('[ERROR:') && !teacherAnnotated.includes('[CORRECT:');
-    if (missingHighlight) {
-      const summary = corrections
-        .map((c) => `[ERROR:${c.wrong}] → [CORRECT:${c.correct}]`)
-        .join(' | ');
-      teacherAnnotated = `${teacherAnnotated}\n${summary}`;
-    }
-
+    const result = buildTurnAnnotations(studentTurn.text, teacherTurn.text, toolCorrections);
     onEvent({
       type: 'annotate_turn',
       studentTurnId: studentTurn.id,
       teacherTurnId: teacherTurn.id,
-      studentText: studentAnnotated,
-      teacherText: teacherAnnotated,
-      isCorrect: false,
+      studentText: result.studentText,
+      teacherText: result.teacherText,
+      isCorrect: result.isCorrect,
     });
   };
 
@@ -152,6 +118,14 @@ export async function startDirectGeminiLiveSession(
         },
         tools: [{ functionDeclarations: [HIGHLIGHT_MISTAKE_TOOL] }],
         systemInstruction: buildSystemInstruction(settings),
+        realtimeInputConfig: {
+          automaticActivityDetection: {
+            disabled: false,
+            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+            silenceDurationMs: 1300,
+            prefixPaddingMs: 250,
+          },
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       },
@@ -165,8 +139,9 @@ export async function startDirectGeminiLiveSession(
                 const args = call.args as Record<string, unknown>;
                 const wrong = typeof args.wrong === 'string' ? args.wrong.trim() : '';
                 const correct = typeof args.correct === 'string' ? args.correct.trim() : '';
-                if (wrong && correct) {
-                  pendingCorrections.push({ wrong, correct });
+                const rule = typeof args.rule === 'string' ? args.rule.trim() : undefined;
+                if (wrong || correct) {
+                  pendingCorrections.push({ wrong, correct, rule });
                 }
               }
               return {

@@ -10,17 +10,17 @@ import tls from 'tls';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { GoogleGenAI, Modality } from '@google/genai';
+import { EndSensitivity, GoogleGenAI, Modality } from '@google/genai';
 import type { LiveServerMessage } from '@google/genai';
 import {
   HIGHLIGHT_MISTAKE_TOOL,
   appendTranscriptChunk,
-  applyHighlights,
   buildSettingsUpdateFallbackText,
   buildStartTaskText,
   buildSystemInstruction,
-  extractInlineCorrections,
+  buildTurnAnnotations,
   validateSettings,
+  type CorrectionItem,
 } from './src/trainerPrompt.ts';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -296,7 +296,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     let activeStudentTurn: { id: string; text: string } | null = null;
     let lastCompletedStudentTurn: { id: string; text: string } | null = null;
     let activeTeacherTurn: { id: string; text: string; gotTranscription: boolean } | null = null;
-    let pendingCorrections: Array<{ wrong: string; correct: string }> = [];
+    let pendingCorrections: CorrectionItem[] = [];
 
     const finalizeStudentTurn = () => {
       if (activeStudentTurn && activeStudentTurn.text.trim()) {
@@ -315,52 +315,18 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     const applyTurnAnnotations = (
       studentTurn: { id: string; text: string },
       teacherTurn: { id: string; text: string },
-      toolCorrections: Array<{ wrong: string; correct: string }>
+      toolCorrections: CorrectionItem[]
     ) => {
       if (isClosing || clientWs.readyState !== clientWs.OPEN) return;
 
-      const corrections =
-        toolCorrections.length > 0 ? toolCorrections : extractInlineCorrections(teacherTurn.text);
-
-      if (corrections.length === 0) {
-        sendJson(clientWs, {
-          type: 'annotate_turn',
-          studentTurnId: studentTurn.id,
-          teacherTurnId: teacherTurn.id,
-          isCorrect: true,
-        });
-        return;
-      }
-
-      const studentAnnotated = applyHighlights(
-        studentTurn.text,
-        corrections.map((c) => ({ phrase: c.wrong, tag: 'ERROR' as const }))
-      );
-
-      let teacherAnnotated = applyHighlights(
-        teacherTurn.text,
-        corrections.flatMap((c) => [
-          { phrase: c.wrong, tag: 'ERROR' as const },
-          { phrase: c.correct, tag: 'CORRECT' as const },
-        ])
-      );
-
-      const missingHighlight =
-        !teacherAnnotated.includes('[ERROR:') && !teacherAnnotated.includes('[CORRECT:');
-      if (missingHighlight) {
-        const summary = corrections
-          .map((c) => `[ERROR:${c.wrong}] → [CORRECT:${c.correct}]`)
-          .join(' | ');
-        teacherAnnotated = `${teacherAnnotated}\n${summary}`;
-      }
-
+      const result = buildTurnAnnotations(studentTurn.text, teacherTurn.text, toolCorrections);
       sendJson(clientWs, {
         type: 'annotate_turn',
         studentTurnId: studentTurn.id,
         teacherTurnId: teacherTurn.id,
-        studentText: studentAnnotated,
-        teacherText: teacherAnnotated,
-        isCorrect: false,
+        studentText: result.studentText,
+        teacherText: result.teacherText,
+        isCorrect: result.isCorrect,
       });
     };
 
@@ -417,6 +383,14 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
               },
               tools: [{ functionDeclarations: [HIGHLIGHT_MISTAKE_TOOL] }],
               systemInstruction: buildSystemInstruction(settings),
+              realtimeInputConfig: {
+                automaticActivityDetection: {
+                  disabled: false,
+                  endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+                  silenceDurationMs: 1300,
+                  prefixPaddingMs: 250,
+                },
+              },
               inputAudioTranscription: {},
               outputAudioTranscription: {},
             },
@@ -431,8 +405,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
                       const args = call.args as Record<string, unknown>;
                       const wrong = typeof args.wrong === 'string' ? args.wrong.trim() : '';
                       const correct = typeof args.correct === 'string' ? args.correct.trim() : '';
-                      if (wrong && correct) {
-                        pendingCorrections.push({ wrong, correct });
+                      const rule = typeof args.rule === 'string' ? args.rule.trim() : undefined;
+                      if (wrong || correct) {
+                        pendingCorrections.push({ wrong, correct, rule });
                       }
                     }
                     return {

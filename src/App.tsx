@@ -471,74 +471,6 @@ export default function App() {
                 ))}
               </select>
             </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-1.5">
-                <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)] shrink-0">
-                  {t.microphone}
-                </label>
-                <select
-                  value={settings.micDeviceId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSettings({ ...settings, micDeviceId: nextId });
-                    if (isConnected) {
-                      setTimeout(() => {
-                        handleRestart();
-                      }, 50);
-                    }
-                  }}
-                  className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs focus:outline-none focus:border-[var(--accent-emerald)]"
-                >
-                  <option value="default">{t.micAuto}</option>
-                  {audioInputDevices.map((dev) => (
-                    <option key={dev.deviceId} value={dev.deviceId}>
-                      {dev.label}
-                    </option>
-                  ))}
-                  {audioInputDevices.length === 0 && rawMicCount === 0 && windowsDevices.length > 0 && (
-                    <option value="" disabled>
-                      Windows: {windowsDevices[0]}
-                    </option>
-                  )}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => void probeAndRefreshMicrophones()}
-                  title={t.findMics}
-                  aria-label={t.findMics}
-                  className="px-2 py-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] text-[10px] font-bold shrink-0"
-                >
-                  <RotateCcw size={11} />
-                </button>
-                {!isConnected && (
-                  <button
-                    type="button"
-                    onClick={() => void toggleMicTest()}
-                    className={cn(
-                      'px-2 py-1 rounded border text-[10px] font-bold uppercase tracking-wider shrink-0 transition-colors',
-                      isTestingMic
-                        ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
-                        : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    )}
-                  >
-                    {isTestingMic ? t.stopTestMic : t.testMic}
-                  </button>
-                )}
-              </div>
-              {isTestingMic && (
-                <div className="h-1.5 w-full rounded-full bg-[var(--bg-control)] overflow-hidden border border-[var(--border-subtle)]">
-                  <div
-                    className="h-full bg-[var(--accent-emerald)] transition-[width] duration-75"
-                    style={{ width: `${Math.min(100, testMicLevel * 100)}%` }}
-                  />
-                </div>
-              )}
-              {micDiagnostic && (
-                <p className="text-[10px] leading-snug text-[var(--error-text)]">
-                  {micDiagnostic}
-                </p>
-              )}
-            </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1">
                 <label className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
@@ -989,46 +921,52 @@ export default function App() {
                       {t.startSession}
                     </button>
 
-                    {/* Quick Microphone Selector & Live Tester */}
-                    <div className="w-full max-w-md pt-2 space-y-2">
-                      <div className="flex items-center gap-1.5 bg-[var(--bg-panel)] border border-[var(--border-subtle)] rounded-lg px-2.5 py-2">
-                        <Mic size={14} className="text-[var(--accent-emerald)] shrink-0" />
+                    {/* Clean Compact Microphone Picker */}
+                    <div className="w-full max-w-sm pt-1 space-y-1.5">
+                      <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)]/70 px-2.5 py-1.5">
+                        <Mic size={13} className="text-[var(--text-muted)] shrink-0" />
                         <select
                           value={settings.micDeviceId}
                           onChange={(e) => setSettings({ ...settings, micDeviceId: e.target.value })}
                           aria-label={t.microphone}
-                          className="flex-1 min-w-0 bg-[var(--bg-control)] border border-[var(--border-strong)] rounded px-2 py-1 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-emerald)]"
+                          className="flex-1 min-w-0 bg-transparent text-xs text-[var(--text-primary)] focus:outline-none truncate cursor-pointer"
                         >
-                          <option value="default">{t.micAuto}</option>
+                          <option value="default" className="bg-[var(--bg-panel)]">{t.micAuto}</option>
                           {audioInputDevices.map((dev) => (
-                            <option key={dev.deviceId} value={dev.deviceId}>
+                            <option key={dev.deviceId} value={dev.deviceId} className="bg-[var(--bg-panel)]">
                               {dev.label}
                             </option>
                           ))}
+                          {audioInputDevices.length === 0 && rawMicCount === 0 && windowsDevices.length > 0 && (
+                            <option value="" disabled className="bg-[var(--bg-panel)]">
+                              Windows: {windowsDevices[0]}
+                            </option>
+                          )}
                         </select>
                         <button
                           type="button"
                           onClick={() => void probeAndRefreshMicrophones()}
                           title={t.findMics}
-                          className="px-2.5 py-1 rounded border border-[var(--border-strong)] bg-[var(--bg-control)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] text-[11px] font-bold shrink-0"
+                          aria-label={t.findMics}
+                          className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control)] transition-colors shrink-0"
                         >
-                          {t.findMics}
+                          <RotateCcw size={12} />
                         </button>
                         <button
                           type="button"
                           onClick={() => void toggleMicTest()}
                           className={cn(
-                            'px-2.5 py-1 rounded border text-[11px] font-bold shrink-0 transition-colors',
+                            'px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 transition-colors',
                             isTestingMic
-                              ? 'bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald)] text-[var(--accent-emerald)]'
-                              : 'bg-[var(--bg-control)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)]'
+                              ? 'bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)]'
+                              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                           )}
                         >
                           {isTestingMic ? t.stopTestMic : t.testMic}
                         </button>
                       </div>
                       {isTestingMic && (
-                        <div className="h-1.5 w-full rounded-full bg-[var(--bg-control)] overflow-hidden border border-[var(--border-subtle)]">
+                        <div className="h-1 w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
                           <div
                             className="h-full bg-[var(--accent-emerald)] transition-[width] duration-75"
                             style={{ width: `${Math.min(100, testMicLevel * 100)}%` }}
@@ -1070,16 +1008,18 @@ export default function App() {
                     'px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-xl text-sm leading-relaxed border',
                     msg.role === 'teacher'
                       ? 'bg-[var(--bubble-teacher-bg)] border-[var(--bubble-teacher-border)] text-[var(--bubble-teacher-text)] rounded-tl-sm'
+                      : msg.isCorrect === false
+                      ? 'bg-red-500/10 border-red-500/45 text-[var(--bubble-student-text)] rounded-tr-sm'
                       : 'bg-[var(--bubble-student-bg)] border-[var(--bubble-student-border)] text-[var(--bubble-student-text)] rounded-tr-sm'
                   )}
                 >
                   <div className="whitespace-pre-wrap">
-                    {msg.text.split(/(\[(?:ERROR|CORRECT):.*?\])/).map((part, i) => {
+                    {msg.text.split(/(\[(?:ERROR|CORRECT):[^\]]+\])/g).map((part, i) => {
                       if (part.startsWith('[ERROR:') && part.endsWith(']')) {
                         return (
                           <span
                             key={i}
-                            className="text-[var(--error-text)] font-bold underline decoration-red-500/50 underline-offset-4"
+                            className="px-1 rounded bg-red-500/20 text-[var(--error-text)] font-bold underline decoration-red-500/70 underline-offset-2"
                           >
                             {part.slice(7, -1)}
                           </span>
@@ -1087,7 +1027,10 @@ export default function App() {
                       }
                       if (part.startsWith('[CORRECT:') && part.endsWith(']')) {
                         return (
-                          <span key={i} className="text-[var(--correct-text)] font-bold">
+                          <span
+                            key={i}
+                            className="px-1 rounded bg-emerald-500/20 text-[var(--correct-text)] font-bold"
+                          >
                             {part.slice(9, -1)}
                           </span>
                         );
@@ -1101,7 +1044,7 @@ export default function App() {
           </AnimatePresence>
         </div>
 
-        {/* Minimal Footer: High-Sensitivity Dialogue Activity Bar + Restart Chat Button Only */}
+        {/* Minimal Footer: Compact Dialogue Activity Bar (max 1/3 width per speaker) + Restart Button */}
         <footer className="h-14 border-t border-[var(--border-subtle)] px-3 sm:px-5 flex items-center gap-3 bg-[var(--bg-header)] shrink-0">
           <div className="flex-1 flex items-center gap-2.5 min-w-0">
             <span
@@ -1116,18 +1059,18 @@ export default function App() {
               {isRecording ? <Mic size={13} className="animate-pulse" /> : <MicOff size={13} />}
             </span>
             <div
-              className="h-2.5 flex-1 bg-[var(--bg-control)] rounded-full overflow-hidden relative border border-[var(--border-subtle)]"
+              className="h-2 flex-1 bg-[var(--bg-control)] rounded-full overflow-hidden relative border border-[var(--border-subtle)]"
               aria-label={t.dialogueAria}
             >
               <motion.div
-                animate={{ width: `${Math.min(100, teacherLevel * 100)}%` }}
+                animate={{ width: `${Math.min(33.33, teacherLevel * 33.33)}%` }}
                 transition={{ duration: 0.05, ease: 'linear' }}
-                className="h-full bg-[var(--accent-blue)] absolute left-0 top-0 shadow-[0_0_10px_var(--accent-blue)]"
+                className="h-full bg-[var(--accent-blue)] absolute left-0 top-0 shadow-[0_0_8px_var(--accent-blue)]"
               />
               <motion.div
-                animate={{ width: `${Math.min(100, studentLevel * 100)}%` }}
+                animate={{ width: `${Math.min(33.33, studentLevel * 33.33)}%` }}
                 transition={{ duration: 0.05, ease: 'linear' }}
-                className="h-full bg-[var(--accent-emerald)] absolute right-0 top-0 shadow-[0_0_10px_var(--accent-emerald)]"
+                className="h-full bg-[var(--accent-emerald)] absolute right-0 top-0 shadow-[0_0_8px_var(--accent-emerald)]"
               />
             </div>
           </div>
